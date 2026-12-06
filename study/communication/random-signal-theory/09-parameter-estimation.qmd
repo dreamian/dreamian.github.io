@@ -1,0 +1,1711 @@
+---
+title: "Parameter Estimation: From Bias to the Cramér–Rao Bound"
+number: 9
+aliases:
+  - "/study/random-signal-theory/parameter-estimation.html"
+subtitle: "Random Signal Theory — Bias, Consistency, and Efficiency, the MSE Decomposition, Prior, Likelihood, and Posterior, MMSE and MAP Estimation, Linear MMSE and the Orthogonality Principle, Weinstein–Weiss Bounds, Score and Fisher Information, the Cramér–Rao Lower Bound, and the Bayesian Cramér–Rao Bound"
+date: "2026-12-07"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: true
+    theme: cosmo
+execute:
+  echo: false
+---
+
+An estimator turns noisy observations into a guess of an unknown parameter. This note answers three questions in order: how to judge an estimator (bias, variance, MSE), how to build good ones (MMSE, MAP, linear MMSE), and how small the error of *any* estimator can possibly be (the Weinstein–Weiss and Cramér–Rao bounds). Every result is derived step by step, every symbol is defined before it is used, and one running example carries the same numbers through all sections.
+
+# Roadmap and Notation {#sec-roadmap}
+
+## Two settings: fixed θ and random θ {#sec-two-settings}
+
+Almost every formula in estimation theory depends on one modeling choice: is the parameter an **unknown constant**, or a **random variable with a known prior**? Most confusion about conditioning disappears once you know which setting you are in.
+
+| | $\theta$ fixed (unknown constant) | $\theta$ random (prior $p_\theta$) |
+|---|---|---|
+| What is random | only the data $X$ | both $X$ and $\theta$ |
+| Averages are taken over | datasets drawn from $p_{X\mid\theta}(x\mid\theta)$, with $\theta$ held fixed | pairs $(X,\theta)$ drawn from $p_{X,\theta}(x,\theta)$ |
+| How an estimator is judged | bias $b(\theta)$, variance, MSE, each a function of $\theta$ | one number, $\mathbb{E}[(\theta-\hat\theta)^2]$ |
+| Best estimator | an efficient estimator, if one exists | MMSE (posterior mean); MAP and LMMSE as simpler alternatives |
+| Floor on the error | CRLB: $\mathrm{Var}(\hat\theta)\ge 1/I(\theta)$ for unbiased $\hat\theta$ | the MMSE itself, the Weinstein–Weiss family, the Bayesian CRB |
+| Where in this note | @sec-bias, @sec-crlb | @sec-mmse to @sec-ww, @sec-bcrb |
+
+```{mermaid}
+flowchart LR
+  A["Judge an estimator<br/>bias, variance, MSE"] --> B["Best estimator, random θ<br/>MMSE = posterior mean"]
+  B --> C["Simpler estimators<br/>MAP = posterior mode<br/>LMMSE = best linear"]
+  C --> D["Bounds, random θ<br/>Weinstein–Weiss family"]
+  D --> E["Bound, fixed θ<br/>score, Fisher information, CRLB"]
+  E --> F["Bound, random θ<br/>Bayesian CRB"]
+```
+
+## Notation {#sec-notation}
+
+| Symbol | Meaning |
+|---|---|
+| $X=\mathrm{col}[X(0),\dots,X(L-1)]$ | the $L$ observations, stacked as a column vector (random); $x$ denotes a particular value |
+| $\ell$ | sample index, $\ell=0,\dots,L-1$ |
+| $\theta$ | the parameter (a scalar unless stated otherwise) |
+| $\hat\theta(X)$ | an estimator: a rule applied to the data, hence a random variable |
+| $\varepsilon=\hat\theta(X)-\theta$ | the estimation error |
+| $p_{X\mid\theta}(x\mid\theta)$, also written $f(x\mid\theta)$ | density of the data when the parameter equals $\theta$ |
+| $p_\theta(\theta)$ | prior density of $\theta$ (random $\theta$ only) |
+| $p_{X,\theta}(x,\theta)$ | joint density of data and parameter |
+| $p_X(x)$ | marginal density of the data (the evidence) |
+| $p_{\theta\mid X}(\theta\mid x)$ | posterior density |
+| $\mathbb{E}[\,\cdot\mid\theta]$ | average over datasets generated with $\theta$ held fixed |
+| $\mathbb{E}_X[\,\cdot\,]$ | average over the data $X$ only |
+| $\mathcal{N}(\mu,\sigma^2)$ | Gaussian distribution with mean $\mu$ and variance $\sigma^2$ |
+| $\log$, $\ln$ | natural logarithm (both spellings) |
+| $\mathbf{1}=\mathrm{col}[1,\dots,1]$, $\mathbf{I}$ | all-ones vector, identity matrix |
+
+::: {.callout-note}
+## Sign conventions
+The error appears both as $\hat\theta-\theta$ and as $\theta-\hat\theta$. Inside a square, or in a statement of the form "$\dots=0$", the sign never matters, because $(-a)^2=a^2$ and $-0=0$. This note uses $\varepsilon=\hat\theta-\theta$ for the error of a general estimator, and two "what is left over" forms where they read more naturally: $\tilde\theta=\theta-\mathbb{E}[\theta\mid X]$ for the MMSE estimator and $e=\theta-\hat\theta_{\rm LIN}$ for the linear MMSE estimator. Each is defined again where it first appears.
+:::
+
+## The running example {#sec-running}
+
+$$
+X(\ell)=\theta+N(\ell),\qquad N(\ell)\overset{\text{i.i.d.}}{\sim}\mathcal{N}(0,\sigma_N^2),\qquad \ell=0,\dots,L-1 .
+$$
+
+- The **same** $\theta$ appears in every sample; only the noise changes from sample to sample. That is why $\theta$ carries no index $\ell$: there is one unknown value, observed $L$ times through fresh noise.
+- Numbers used throughout: $\sigma_N^2=4$ and $L=10$, so $\sigma_N^2/L=0.4$.
+- When $\theta$ is random: $\theta\sim\mathcal{N}(m_\theta,\sigma_\theta^2)$ with $m_\theta=0$ and $\sigma_\theta^2=1$, independent of the noise.
+
+Two numbers keep reappearing: $0.4$, the smallest achievable variance when $\theta$ is fixed, and $2/7\approx0.2857$, the smallest achievable MSE when $\theta$ is random. @sec-summary collects every place where they show up.
+
+# Overview and Terminology {#sec-overview}
+
+**Main idea.** Estimation recovers unknown quantities from observations corrupted by noise. The unknown can be
+
+- a **disturbance parameter**, such as a noise variance;
+- a **signal parameter**, such as an amplitude or a direction of arrival;
+- a whole **signal waveform**.
+
+The observations are assumed to contain an **information-bearing quantity**: a part of the data that carries information about the unknown. "Bearing" means *carrying*, as in a load-bearing wall, a wall that carries the load. In the running example every sample $X(\ell)=\theta+N(\ell)$ carries $\theta$; the noise hides it but does not remove it. If the data did not depend on $\theta$ at all, no estimator could recover it.
+
+**Terminology.**
+
+- **Estimator** $\hat\theta(X)$: a rule, i.e. a function, that maps the data to a guess. Because $X$ is random, $\hat\theta(X)$ is a random variable. Example: the sample mean $\bar X=\frac1L\sum_{\ell}X(\ell)$.
+- **Estimate**: the value the rule produces for the data actually observed, e.g. $\bar x=1.3$.
+- **Error**: $\varepsilon(X)=\hat\theta(X)-\theta$.
+- **Mean-squared error**: $\mathrm{MSE}(\hat\theta)=\mathbb{E}[\varepsilon^T\varepsilon]$; for a scalar parameter, $\mathbb{E}[\varepsilon^2]$.
+
+::: {.callout-note}
+## Why $\theta$ carries no "$(X)$"
+$\hat\theta(X)$ is computed *from* the data. $\theta$ is the true value that *produced* the data: it exists before any observation is made and does not change when the data change. So the estimator depends on $X$; the parameter does not.
+:::
+
+# Bias, Consistency, and Efficiency {#sec-bias}
+
+Throughout this section $\theta$ is a fixed, unknown constant.
+
+## What "given θ" means {#sec-given-theta}
+
+$\mathbb{E}[\,\cdot\mid\theta]$ means: hold the true parameter fixed at $\theta$, imagine repeating the experiment many times with fresh noise each time, and average over the resulting datasets. Anything that depends **only on $\theta$**, such as $\theta$ itself or the bias $b(\theta)$ defined next, is a **constant** inside this average.
+
+## Bias {#sec-bias-def}
+
+$$
+b(\theta)=\mathbb{E}[\hat\theta\mid\theta]-\theta .
+$$
+
+- **Unbiased**: $b(\theta)=0$ for every $\theta$, i.e. $\mathbb{E}[\hat\theta\mid\theta]=\theta$.
+- **Biased**: $b(\theta)\neq0$ for some $\theta$.
+- The bias usually depends on the number of observations $L$. **Asymptotically unbiased**: $\lim_{L\to\infty}b(\theta)=0$.
+
+**Example: $\bar X$ is unbiased.** Using linearity and $\mathbb{E}[N(\ell)]=0$,
+
+$$
+\mathbb{E}[\bar X\mid\theta]=\frac1L\sum_{\ell=0}^{L-1}\mathbb{E}[\theta+N(\ell)\mid\theta]=\frac1L\sum_{\ell=0}^{L-1}(\theta+0)=\theta .
+$$
+
+**The variance of $\bar X$.** Subtract $\theta$: $\bar X-\theta=\frac1L\sum_\ell N(\ell)$.
+
+1. The noise samples are independent, so their variances add: $\mathrm{Var}\big(\sum_\ell N(\ell)\big)=L\sigma_N^2$.
+2. Multiplying a random variable by $1/L$ multiplies its variance by $1/L^2$.
+3. Hence
+
+$$
+\mathrm{Var}(\bar X\mid\theta)=\frac{L\sigma_N^2}{L^2}=\frac{\sigma_N^2}{L}.
+$$
+
+Averaging $L$ samples divides the noise variance by $L$. In the running example, $\mathrm{Var}(\bar X\mid\theta)=4/10=0.4$.
+
+## MSE = variance + bias² {#sec-mse-decomp}
+
+Let $\mu_{\hat\theta}(\theta)\triangleq\mathbb{E}[\hat\theta\mid\theta]$ denote the **center of the estimator's own distribution**. It is a different quantity from $\theta$ (the target) and from the prior mean $m_\theta$ used later.
+
+*Step 1. Add and subtract the center.*
+
+$$
+\varepsilon=\hat\theta-\theta=\big(\hat\theta-\mu_{\hat\theta}\big)+\big(\mu_{\hat\theta}-\theta\big)=\big(\hat\theta-\mu_{\hat\theta}\big)+b(\theta).
+$$
+
+*Step 2. Square.*
+
+$$
+\varepsilon^2=\big(\hat\theta-\mu_{\hat\theta}\big)^2+2\,b(\theta)\big(\hat\theta-\mu_{\hat\theta}\big)+b(\theta)^2 .
+$$
+
+*Step 3. Average given $\theta$, term by term.*
+
+- $\mathbb{E}\big[(\hat\theta-\mu_{\hat\theta})^2\mid\theta\big]=\mathrm{Var}(\hat\theta\mid\theta)$. This is the definition of the variance: the average squared distance of $\hat\theta$ from **its own mean** $\mu_{\hat\theta}$ (not from $\theta$).
+- $\mathbb{E}\big[2b(\theta)(\hat\theta-\mu_{\hat\theta})\mid\theta\big]=2b(\theta)\big(\mathbb{E}[\hat\theta\mid\theta]-\mu_{\hat\theta}\big)=2b(\theta)\cdot0=0$. Given $\theta$, $b(\theta)$ is a constant and comes out of the average; deviations from a mean average to zero.
+- $\mathbb{E}[b(\theta)^2\mid\theta]=b(\theta)^2$. The average of a constant is the constant.
+
+*Result.*
+
+$$
+\boxed{\mathrm{MSE}(\theta)=\mathrm{Var}(\hat\theta\mid\theta)+b(\theta)^2}
+$$
+
+For a vector parameter, apply this to each component and add: $\mathbb{E}[\varepsilon^T\varepsilon\mid\theta]=\mathrm{tr}\,\mathrm{Cov}(\hat\theta\mid\theta)+\lVert b(\theta)\rVert^2$. Variance equals MSE **only** for an unbiased estimator.
+
+::: {.callout-note}
+## Intuition: darts
+Throw many darts at a bullseye $\theta$. The bias is how far the center of the cloud of darts lies from the bullseye; the variance is how spread out the cloud is around its own center. The MSE, the average squared distance from the bullseye, is spread plus offset squared. If the cloud's center is $0.3$ off and its variance is $0.16$, then $\mathrm{MSE}=0.16+0.3^2=0.25$.
+:::
+
+## The bias–variance trade-off {#sec-tradeoff}
+
+Unbiased does not mean better. Shrinking an unbiased estimator toward zero adds bias but removes variance, and the trade can pay off.
+
+Take $\hat\theta_\alpha=\alpha\bar X$ with $0<\alpha\le1$ in the running example.
+
+- Mean: $\mathbb{E}[\alpha\bar X\mid\theta]=\alpha\theta$, so the bias is $b(\theta)=(\alpha-1)\theta$.
+- Variance: $\mathrm{Var}(\alpha\bar X\mid\theta)=\alpha^2\sigma_N^2/L$.
+- MSE:
+
+$$
+\mathrm{MSE}(\alpha)=\alpha^2\,\frac{\sigma_N^2}{L}+(1-\alpha)^2\theta^2 .
+$$
+
+::: {.callout-tip}
+## Numbers ($\sigma_N^2/L=0.4$, true $\theta=1$)
+
+| $\alpha$ | variance $\alpha^2\cdot0.4$ | bias$^2$ $(1-\alpha)^2\cdot1^2$ | MSE |
+|---|---|---|---|
+| $1$ (that is, $\bar X$, unbiased) | $0.400$ | $0$ | $0.400$ |
+| $5/7\approx0.714$ | $0.204$ | $0.082$ | $0.286$ |
+
+The biased estimator wins here, but not for every $\theta$. $\mathrm{MSE}(\alpha)<0.4$ means $(1-\alpha)^2\theta^2<(1-\alpha^2)\,0.4$; dividing by $(1-\alpha)^2>0$ and using $1-\alpha^2=(1-\alpha)(1+\alpha)$ gives $\theta^2<\frac{1+\alpha}{1-\alpha}\,0.4=6\times0.4=2.4$, i.e. $\lvert\theta\rvert<1.55$.
+:::
+
+Setting $d\,\mathrm{MSE}/d\alpha=2\alpha\sigma_N^2/L-2(1-\alpha)\theta^2=0$ gives the best shrinkage factor
+
+$$
+\alpha^\star=\frac{\theta^2}{\theta^2+\sigma_N^2/L},
+$$
+
+which equals $5/7$ for $\theta=1$. It depends on the unknown $\theta$ itself, so it cannot be used directly. If all we know is that $\theta$ is typically of size $\sigma_\theta$ (so that $\theta^2\approx\sigma_\theta^2$ on average), replacing $\theta^2$ by $\sigma_\theta^2$ gives exactly the weight of the MMSE estimator in @sec-gauss-example. This is one motivation for treating $\theta$ as random.
+
+## Consistency {#sec-consistency}
+
+An estimator is **consistent** if its MSE vanishes as the number of observations grows:
+
+$$
+\lim_{L\to\infty}\mathbb{E}[\varepsilon^T\varepsilon]=0 .
+$$
+
+- **Consistent implies asymptotically unbiased.** Since $\mathrm{MSE}=\mathrm{Var}+b^2\ge b^2$, an MSE that goes to $0$ forces $b\to0$.
+- **Unbiased does not imply consistent.** $\hat\theta=X(0)$ (use only the first sample) is unbiased, but its variance stays $\sigma_N^2=4$ however large $L$ is.
+- $\bar X$ is consistent: its MSE is $\sigma_N^2/L\to0$.
+
+## Efficiency {#sec-efficiency}
+
+An estimator is **efficient** if its MSE attains a known lower bound, typically the Cramér–Rao bound of @sec-crlb. If an efficient estimator exists, no other unbiased estimator has a smaller MSE under the same conditions. Preview: in the running example $\bar X$ is efficient, because $\mathrm{Var}(\bar X\mid\theta)=0.4$ equals the bound.
+
+# Random Parameters and the MMSE Estimator {#sec-mmse}
+
+From here on, $\theta$ is a random variable.
+
+## Prior, likelihood, joint, evidence, posterior {#sec-bayes-terms}
+
+Assume that $\theta$ has a density $p_\theta(\theta)$ and that the conditional density $p_{X\mid\theta}(x\mid\theta)$ of the data exists.
+
+| Name | Formula | Read it as |
+|---|---|---|
+| Prior | $p_\theta(\theta)$ | what we believe about $\theta$ before seeing data |
+| Likelihood | $p_{X\mid\theta}(x\mid\theta)$, viewed as a function of $\theta$ with $x$ fixed at the observed data | how well each candidate $\theta$ explains the observed $x$ |
+| Joint | $p_{X,\theta}(x,\theta)=p_{X\mid\theta}(x\mid\theta)\,p_\theta(\theta)$ | density of the pair (data, parameter) |
+| Evidence (marginal) | $p_X(x)=\int p_{X\mid\theta}(x\mid\theta)\,p_\theta(\theta)\,d\theta$ | how probable the observed data are overall |
+| Posterior | $p_{\theta\mid X}(\theta\mid x)=\dfrac{p_{X\mid\theta}(x\mid\theta)\,p_\theta(\theta)}{p_X(x)}$ | what we believe about $\theta$ after seeing $x$ |
+
+**Two readings of $p_{X\mid\theta}(x\mid\theta)$.**
+
+- With $\theta$ fixed, it is a density **in $x$**: it integrates to $1$ over $x$ and answers "which datasets does this $\theta$ produce?"
+- With $x$ fixed at the observed data, it is a function **of $\theta$**, the *likelihood*: it answers "which $\theta$ explains these data?" It need not integrate to $1$ over $\theta$.
+
+**Why joint = likelihood × prior.** A conditional density is a slice of the joint density, rescaled so that the slice has area $1$:
+
+$$
+p_{X\mid\theta}(x\mid\theta)=\frac{p_{X,\theta}(x,\theta)}{p_\theta(\theta)} .
+$$
+
+Multiplying both sides by $p_\theta(\theta)$ gives the joint. The posterior is the other slice: fix $x$, take the joint as a function of $\theta$, and divide by the area of that slice, which is $\int p_{X,\theta}(x,\theta)\,d\theta=p_X(x)$. Writing the joint both ways, $p_{X\mid\theta}\,p_\theta=p_{\theta\mid X}\,p_X$, is Bayes' rule.
+
+::: {.callout-tip}
+## Numbers: a two-valued parameter
+Let $\theta\in\{0,1\}$ with prior probability $\tfrac12$ each, and let $X\in\{0,1,2\}$.
+
+| | $x=0$ | $x=1$ | $x=2$ |
+|---|---|---|---|
+| likelihood $P(X=x\mid\theta=0)$ | $0.6$ | $0.3$ | $0.1$ |
+| likelihood $P(X=x\mid\theta=1)$ | $0.1$ | $0.3$ | $0.6$ |
+| joint $P(X=x,\theta=0)$ = likelihood $\times\tfrac12$ | $0.30$ | $0.15$ | $0.05$ |
+| joint $P(X=x,\theta=1)$ = likelihood $\times\tfrac12$ | $0.05$ | $0.15$ | $0.30$ |
+| evidence $P(X=x)$ = column sum | $0.35$ | $0.30$ | $0.35$ |
+
+Observe $x=2$. The posterior is the $x=2$ column divided by its sum: $P(\theta=1\mid X=2)=0.30/0.35=6/7$ and $P(\theta=0\mid X=2)=1/7$. The posterior mean is $0\cdot\tfrac17+1\cdot\tfrac67\approx0.857$; the posterior mode is $1$. The posterior mean need not be a possible value of $\theta$: it is the best guess in the squared-error sense, not a guess of which value occurred.
+:::
+
+## A conditional-expectation toolkit {#sec-tower}
+
+Two rules are used again and again. Let $W$ be any random quantity built from $X$ and $\theta$, and $q(X)$ any function of the data.
+
+1. **Tower property**: $\mathbb{E}[W]=\mathbb{E}_X\big[\mathbb{E}[W\mid X]\big]$. Average inside each slice $X=x$ first, then average the slice averages with weights $p_X(x)$. Derivation:
+
+$$
+\mathbb{E}[W]=\iint w\,p_{X,\theta}\,d\theta\,dx=\int p_X(x)\Big[\int w\,p_{\theta\mid X}(\theta\mid x)\,d\theta\Big]dx=\mathbb{E}_X\big[\mathbb{E}[W\mid X]\big].
+$$
+
+2. **Pull out what is known**: $\mathbb{E}[q(X)\,W\mid X]=q(X)\,\mathbb{E}[W\mid X]$. Once $X$ is fixed, $q(X)$ is a constant.
+
+Check with the table above: $\mathbb{E}[\theta\mid X=0]=0.05/0.35=\tfrac17$, $\mathbb{E}[\theta\mid X=1]=0.15/0.30=\tfrac12$, $\mathbb{E}[\theta\mid X=2]=\tfrac67$, and
+
+$$
+\mathbb{E}_X\big[\mathbb{E}[\theta\mid X]\big]=0.35\cdot\tfrac17+0.30\cdot\tfrac12+0.35\cdot\tfrac67=0.05+0.15+0.30=0.5=\mathbb{E}[\theta].
+$$
+
+## Why the posterior mean minimizes the MSE {#sec-posterior-mean}
+
+**Goal.** Among all functions $\hat\theta(\cdot)$ of the data, minimize $\mathbb{E}[(\theta-\hat\theta(X))^2]$, the average over the joint density.
+
+*Step 1. Split the joint as posterior × evidence.*
+
+$$
+\mathbb{E}\big[(\theta-\hat\theta(X))^2\big]=\int p_X(x)\underbrace{\Big[\int\big(\theta-\hat\theta(x)\big)^2\,p_{\theta\mid X}(\theta\mid x)\,d\theta\Big]}_{\text{conditional error at }x}\,dx .
+$$
+
+*Step 2. Minimize pointwise.* The weight $p_X(x)$ is nonnegative, and the value $\hat\theta(x)$ can be chosen separately for every $x$. So minimizing the bracket at every $x$ minimizes the whole integral.
+
+*Step 3. Fix $x$.* Then $\hat\theta(x)$ is just a number $c$. Define the conditional error
+
+$$
+J(c)=\mathbb{E}\big[(\theta-c)^2\mid X=x\big]=\mathbb{E}[\theta^2\mid x]-2c\,\mathbb{E}[\theta\mid x]+c^2 ,
+$$
+
+where the $c^2$ term uses $\int p_{\theta\mid X}(\theta\mid x)\,d\theta=1$.
+
+*Step 4. Minimize the quadratic.* $dJ/dc=-2\,\mathbb{E}[\theta\mid x]+2c=0$ gives $c^\star=\mathbb{E}[\theta\mid x]$, and $d^2J/dc^2=2>0$ makes it the unique minimum:
+
+$$
+\boxed{\hat\theta_{\rm MMSE}(x)=\mathbb{E}[\theta\mid X=x]=\int\theta\,p_{\theta\mid X}(\theta\mid x)\,d\theta}
+$$
+
+It is the mean of the posterior density, hence the name **posterior mean**.
+
+**Completing the square** shows how much is lost by any other choice. Let $m(x)\triangleq\mathbb{E}[\theta\mid X=x]$ and write $\theta-c=(\theta-m(x))+(m(x)-c)$. Squaring and averaging given $x$:
+
+$$
+\mathbb{E}[(\theta-c)^2\mid x]=\mathbb{E}[(\theta-m)^2\mid x]+2(m-c)\underbrace{\mathbb{E}[\theta-m\mid x]}_{=m-m=0}+(m-c)^2 ,
+$$
+
+so
+
+$$
+\mathbb{E}[(\theta-c)^2\mid x]=\underbrace{\mathrm{Var}(\theta\mid x)}_{\text{irreducible}}+\underbrace{\big(m(x)-c\big)^2}_{\ge0,\ =0\iff c=m(x)} .
+$$
+
+::: {.callout-note}
+## Intuition
+The spread of the posterior, $\mathrm{Var}(\theta\mid x)$, is uncertainty that no estimator can remove. The only thing an estimator controls is how far its guess sits from the center of the posterior. This is "MSE = variance + bias²" again, now with the posterior playing the role of the estimator's distribution.
+:::
+
+## The minimum value: the average posterior variance {#sec-mmse-value}
+
+Put $c=\hat\theta(x)$ back into the outer integral of Step 1:
+
+$$
+\mathbb{E}\big[(\theta-\hat\theta(X))^2\big]=\int p_X(x)\Big[\mathrm{Var}(\theta\mid x)+\big(m(x)-\hat\theta(x)\big)^2\Big]dx\ \ge\ \mathbb{E}_X\big[\mathrm{Var}(\theta\mid X)\big],
+$$
+
+with equality if and only if $\hat\theta(X)=m(X)$.
+
+**Reading the notation $\mathbb{E}_X[\mathrm{Var}(\theta\mid X)]$.** The inner $\mathrm{Var}(\theta\mid X)$ is the posterior variance: one number for each possible dataset. The outer $\mathbb{E}_X$ averages that number over the data.
+
+**Why the minimum MSE equals this average.** At the optimum, the MSE is $\mathbb{E}[(\theta-m(X))^2]$, and
+
+$$
+\mathbb{E}\big[(\theta-m(X))^2\big]\overset{\text{tower}}{=}\mathbb{E}_X\Big[\mathbb{E}\big[(\theta-m(X))^2\mid X\big]\Big]=\mathbb{E}_X\big[\mathrm{Var}(\theta\mid X)\big].
+$$
+
+The last step is the definition of the conditional variance: given $X$, $m(X)$ is the mean of $\theta$, so the inner average is the average squared distance of $\theta$ from its conditional mean. Hence
+
+$$
+\boxed{\mathrm{MMSE}=\mathbb{E}\big[(\theta-\mathbb{E}[\theta\mid X])^2\big]=\mathbb{E}_X\big[\mathrm{Var}(\theta\mid X)\big]}
+$$
+
+## The MMSE error is orthogonal to every function of the data {#sec-mmse-orth}
+
+Let $\tilde\theta\triangleq\theta-\mathbb{E}[\theta\mid X]$ be the MMSE error, the part of $\theta$ left over after the best guess.
+
+*Step 1. Zero mean in every slice.* $\mathbb{E}[\tilde\theta\mid X]=\mathbb{E}[\theta\mid X]-\mathbb{E}[\theta\mid X]=0$.
+
+*Step 2. Uncorrelated with any function $q(X)$.*
+
+$$
+\mathbb{E}[\tilde\theta\,q(X)]\overset{\text{tower}}{=}\mathbb{E}_X\big[\mathbb{E}[\tilde\theta\,q(X)\mid X]\big]\overset{\text{pull out}}{=}\mathbb{E}_X\big[q(X)\,\mathbb{E}[\tilde\theta\mid X]\big]=\mathbb{E}_X[q(X)\cdot0]=0 .
+$$
+
+::: {.callout-note}
+## Intuition
+If the error were correlated with some function of the data, that function would predict part of the error, and adding the prediction to the estimate would lower the MSE. At the optimum nothing computable from the data is left in the error. The same idea returns as the orthogonality principle for linear estimators (@sec-orthogonality) and in the Weinstein–Weiss bounds (@sec-ww-canonical). Step 1 is also why the cross term vanished in the completing-the-square argument above.
+:::
+
+## Gaussian example {#sec-gauss-example}
+
+**Model.** The running example with prior $\theta\sim\mathcal{N}(m_\theta,\sigma_\theta^2)$, independent of the noise.
+
+*Step 1. Likelihood.* Given $\theta$, each $X(\ell)=\theta+N(\ell)$ is the noise shifted by $\theta$, so $X(\ell)\mid\theta\sim\mathcal{N}(\theta,\sigma_N^2)$, independently across $\ell$. Independence turns the joint density into a product:
+
+$$
+p_{X\mid\theta}(x\mid\theta)=\prod_{\ell=0}^{L-1}\frac{1}{\sqrt{2\pi}\,\sigma_N}\exp\Big\{-\frac{(x(\ell)-\theta)^2}{2\sigma_N^2}\Big\}\ \propto\ \exp\Big\{-\frac{1}{2\sigma_N^2}\sum_{\ell}(x(\ell)-\theta)^2\Big\}.
+$$
+
+*Step 2. Prior.* $p_\theta(\theta)\propto\exp\{-(\theta-m_\theta)^2/(2\sigma_\theta^2)\}$.
+
+*Step 3. Posterior ∝ likelihood × prior.* Drop every factor that does not contain $\theta$:
+
+$$
+p_{\theta\mid X}(\theta\mid x)\ \propto\ \exp\Big\{-\frac12\Big[\frac{1}{\sigma_N^2}\sum_{\ell}(x(\ell)-\theta)^2+\frac{(\theta-m_\theta)^2}{\sigma_\theta^2}\Big]\Big\}.
+$$
+
+*Step 4. Collect powers of $\theta$.* Expanding $(x(\ell)-\theta)^2=x(\ell)^2-2x(\ell)\theta+\theta^2$ and summing gives $\sum_\ell x(\ell)^2-2\theta\sum_\ell x(\ell)+L\theta^2$; likewise $(\theta-m_\theta)^2=\theta^2-2m_\theta\theta+m_\theta^2$. The bracket is therefore $A\theta^2-2B\theta+C$ with
+
+$$
+A=\frac{L}{\sigma_N^2}+\frac{1}{\sigma_\theta^2},\qquad B=\frac{\sum_\ell x(\ell)}{\sigma_N^2}+\frac{m_\theta}{\sigma_\theta^2},\qquad C\ \text{free of }\theta .
+$$
+
+*Step 5. Complete the square.* $A\theta^2-2B\theta=A(\theta-B/A)^2-B^2/A$, and $B^2/A$ is free of $\theta$, so
+
+$$
+p_{\theta\mid X}(\theta\mid x)\ \propto\ \exp\Big\{-\frac{A}{2}\Big(\theta-\frac{B}{A}\Big)^2\Big\}:
+$$
+
+a Gaussian in $\theta$ with
+
+$$
+\sigma^2_{\theta\mid X}=\frac1A=\Big(\frac{L}{\sigma_N^2}+\frac{1}{\sigma_\theta^2}\Big)^{-1}=\frac{\sigma_N^2\sigma_\theta^2}{\sigma_N^2+L\sigma_\theta^2},\qquad
+\mu_{\theta\mid X}=\frac{B}{A}=\sigma^2_{\theta\mid X}\Big(\frac{m_\theta}{\sigma_\theta^2}+\frac{\sum_\ell x(\ell)}{\sigma_N^2}\Big).
+$$
+
+::: {.callout-note}
+## Intuition: precisions add
+$1/\sigma^2_{\theta\mid X}=L/\sigma_N^2+1/\sigma_\theta^2$. Each sample contributes $1/\sigma_N^2$ of precision (inverse variance) and the prior contributes $1/\sigma_\theta^2$. The same sum reappears as the Bayesian Fisher information in @sec-bcrb.
+:::
+
+*Step 6. The MMSE estimator as a weighted average.* Write $\sum_\ell x(\ell)=L\bar x$ and multiply the numerator and denominator of $B/A$ by $\sigma_\theta^2\sigma_N^2/L$:
+
+$$
+\hat\theta_{\rm MMSE}=\mu_{\theta\mid X}=\frac{m_\theta/\sigma_\theta^2+L\bar X/\sigma_N^2}{1/\sigma_\theta^2+L/\sigma_N^2}
+=\underbrace{\frac{\sigma_N^2/L}{\sigma_\theta^2+\sigma_N^2/L}}_{w_{\rm prior}}\,m_\theta+\underbrace{\frac{\sigma_\theta^2}{\sigma_\theta^2+\sigma_N^2/L}}_{w_{\rm data}}\,\bar X .
+$$
+
+The two weights add to $1$, and each source is weighted by the *other* source's uncertainty: the noisier the data, the more weight on the prior.
+
+::: {.callout-tip}
+## Numbers ($\sigma_N^2/L=0.4$, $\sigma_\theta^2=1$, $m_\theta=0$)
+$w_{\rm data}=1/1.4=5/7\approx0.714$ and $w_{\rm prior}=2/7\approx0.286$, so $\hat\theta_{\rm MMSE}=\tfrac57\bar X$. The posterior variance is $(10/4+1)^{-1}=2/7\approx0.2857$. It does not depend on $x$, so $\mathrm{MMSE}=\mathbb{E}_X[\mathrm{Var}(\theta\mid X)]=2/7$, smaller than the MSE $0.4$ of $\bar X$. This is the shrinkage of @sec-tradeoff with $\theta^2$ replaced by $\sigma_\theta^2$.
+:::
+
+```{python}
+#| label: fig-posterior
+#| fig-cap: 'Running example with prior $\mathcal{N}(0,1)$ and observed $\bar x=1$ ($\sigma_N^2/L=0.4$). The likelihood, viewed as a function of $\theta$, is centered at $\bar x$. The posterior sits between prior and likelihood, at $\frac57\bar x\approx0.714$, and is narrower than both (variance $2/7$).'
+import numpy as np
+import matplotlib.pyplot as plt
+
+def gauss(t, m, v):
+    return np.exp(-(t - m) ** 2 / (2 * v)) / np.sqrt(2 * np.pi * v)
+
+th = np.linspace(-3, 3.5, 1000)
+xbar, s2, st2 = 1.0, 0.4, 1.0
+post_v = 1 / (1 / s2 + 1 / st2)
+post_m = post_v * (xbar / s2)
+
+fig, ax = plt.subplots(figsize=(7, 3))
+ax.plot(th, gauss(th, 0.0, st2), color="0.55", label=r"prior $\mathcal{N}(0,1)$")
+ax.plot(th, gauss(th, xbar, s2), "--", color="tab:blue",
+        label=r"likelihood in $\theta$ (normalized), centered at $\bar{x}=1$")
+ax.plot(th, gauss(th, post_m, post_v), color="tab:red", lw=2,
+        label=r"posterior $\mathcal{N}(5/7,\ 2/7)$")
+ax.axvline(post_m, color="tab:red", ls=":", lw=1)
+ax.set_xlabel(r"$\theta$")
+ax.set_yticks([])
+ax.spines[["top", "right", "left"]].set_visible(False)
+ax.legend(frameon=False, fontsize=8, loc="upper left")
+plt.tight_layout()
+plt.show()
+```
+
+*Step 7. Limiting cases.*
+
+- $\sigma_N^2/L\gg\sigma_\theta^2$ (data much noisier than the prior is uncertain): $w_{\rm data}\to0$ and $\hat\theta_{\rm MMSE}\approx m_\theta$. Trust the prior.
+- $\sigma_N^2/L\ll\sigma_\theta^2$ (many or clean samples): $w_{\rm data}\to1$ and $\hat\theta_{\rm MMSE}\approx\bar X$. Trust the data.
+
+*Step 8. Bias and consistency.* Given $\theta$, $\mathbb{E}[\bar X\mid\theta]=\theta$ (@sec-bias-def), so
+
+$$
+\mathbb{E}[\hat\theta_{\rm MMSE}\mid\theta]=w_{\rm prior}\,m_\theta+w_{\rm data}\,\theta,\qquad b(\theta)=w_{\rm prior}\,(m_\theta-\theta).
+$$
+
+The estimator is biased toward the prior mean (unless $\theta=m_\theta$). As $L\to\infty$, $w_{\rm prior}\to0$, so it is asymptotically unbiased; and since $\hat\theta_{\rm MMSE}$ then approaches $\bar X$, whose MSE $\sigma_N^2/L$ vanishes, it is also consistent.
+
+# MAP Estimation {#sec-map}
+
+## Bayesian versus classical estimation {#sec-bayesian}
+
+**Bayesian estimation** treats $\theta$ as random with a prior. The data update the prior into the posterior, and the estimate is a summary of the posterior: its mean (MMSE) or its mode (MAP). Performance is averaged over $\theta$ as well as over the data.
+
+**Classical estimation** treats $\theta$ as a fixed unknown with no prior. An estimator is judged separately for each $\theta$ (bias, variance), and the typical tool is maximum likelihood, $\hat\theta_{\rm ML}=\arg\max_\theta p_{X\mid\theta}(x\mid\theta)$.
+
+| | Classical ($\theta$ fixed) | Bayesian ($\theta$ random) |
+|---|---|---|
+| Uses | the likelihood only | likelihood and prior |
+| Typical estimators | ML | MMSE (posterior mean), MAP (posterior mode) |
+| Quality measure | bias and variance, for each $\theta$ | MSE averaged over $\theta$ |
+| Lower bound | CRLB (@sec-crlb) | MMSE, Weinstein–Weiss, Bayesian CRB (@sec-ww, @sec-bcrb) |
+
+## Definition {#sec-map-def}
+
+$$
+\hat\theta_{\rm MAP}(x)=\arg\max_\theta\ p_{\theta\mid X}(\theta\mid x).
+$$
+
+**Why it is simpler than the MMSE estimator.** By Bayes' rule, $p_{\theta\mid X}(\theta\mid x)=p_{X\mid\theta}(x\mid\theta)\,p_\theta(\theta)/p_X(x)$. The evidence $p_X(x)$ does not depend on $\theta$, so it does not move the peak; neither does taking the logarithm, which is increasing. Therefore
+
+$$
+\hat\theta_{\rm MAP}=\arg\max_\theta\Big[\log p_{X\mid\theta}(x\mid\theta)+\log p_\theta(\theta)\Big]\qquad(\text{ML objective}+\text{log-prior}),
+$$
+
+with the first-order condition $\frac{\partial}{\partial\theta}\log p_{\theta\mid X}(\theta\mid x)\big|_{\theta=\hat\theta_{\rm MAP}}=0$ (and a negative second derivative there).
+
+The posterior **mean** needs the *full posterior*: the normalized density, including the integral $p_X(x)=\int p_{X\mid\theta}p_\theta\,d\theta$, followed by a second integral $\int\theta\,p_{\theta\mid X}\,d\theta$. The posterior **mode** needs only the shape likelihood × prior, and no integral at all.
+
+If the posterior is symmetric and unimodal (for example Gaussian), its mode and mean coincide, so MAP = MMSE. In the Gaussian example of @sec-gauss-example, $\hat\theta_{\rm MAP}=\tfrac57\bar X$ as well.
+
+## Gaussian likelihood with a uniform prior {#sec-map-uniform}
+
+**Model.** The running example, now with $\theta\sim\mathcal{U}[\theta_1,\theta_2]$. The posterior is
+
+$$
+p_{\theta\mid X}(\theta\mid x)\ \propto\ \prod_{\ell=0}^{L-1}\exp\Big\{-\frac{(x(\ell)-\theta)^2}{2\sigma_N^2}\Big\}\cdot\frac{\mathbb{1}_{[\theta_1,\theta_2]}(\theta)}{\theta_2-\theta_1},
+$$
+
+where $\mathbb{1}_{[\theta_1,\theta_2]}(\theta)$ is $1$ for $\theta\in[\theta_1,\theta_2]$ and $0$ otherwise.
+
+*Step 1. The log-posterior is a parabola in $\theta$.* Split $x(\ell)-\theta=(x(\ell)-\bar x)+(\bar x-\theta)$ and sum the squares:
+
+$$
+\sum_\ell(x(\ell)-\theta)^2=\sum_\ell(x(\ell)-\bar x)^2+2(\bar x-\theta)\underbrace{\sum_\ell(x(\ell)-\bar x)}_{=L\bar x-L\bar x=0}+L(\theta-\bar x)^2 .
+$$
+
+So, for $\theta\in[\theta_1,\theta_2]$,
+
+$$
+\log p_{\theta\mid X}(\theta\mid x)=-\frac{L}{2\sigma_N^2}(\theta-\bar x)^2+\text{const},
+$$
+
+and $\log p_{\theta\mid X}=-\infty$ outside the interval: a downward parabola with its peak at $\bar x$, cut off outside $[\theta_1,\theta_2]$.
+
+*Step 2. Interior stationary point.* $\frac{\partial}{\partial\theta}\log p_{\theta\mid X}=-\frac{L}{\sigma_N^2}(\theta-\bar x)=0$ gives $\theta=\bar x$, valid only if $\bar x$ lies in the interval.
+
+*Step 3. Where is the maximum on the interval?*
+
+- $\bar x<\theta_1$: the peak lies to the left of the interval, so the parabola is **decreasing** on all of $[\theta_1,\theta_2]$. Its largest value is at the left end, $\theta_1$.
+- $\theta_1\le\bar x\le\theta_2$: the peak is inside, and the maximizer is $\bar x$.
+- $\bar x>\theta_2$: the parabola is **increasing** on the interval, and its largest value is at the right end, $\theta_2$.
+
+$$
+\hat\theta_{\rm MAP}=\begin{cases}\theta_1,&\bar X<\theta_1,\\ \bar X,&\theta_1\le\bar X\le\theta_2,\\ \theta_2,&\bar X>\theta_2,\end{cases}
+\qquad=\ \min\{\max\{\bar X,\theta_1\},\theta_2\}\ \triangleq\ \mathrm{proj}_{[\theta_1,\theta_2]}(\bar X).
+$$
+
+**Projection notation.** $\mathrm{proj}_{[\theta_1,\theta_2]}(a)$ is the point of the interval closest to $a$: $a$ itself if $a$ is inside, otherwise the nearer endpoint. So the MAP rule reads: take the data's favorite value $\bar X$ and move it to the closest value the prior allows.
+
+::: {.callout-note}
+## Intuition: why the derivative test is not enough
+Setting the derivative to zero finds the top of the curve. When the top lies outside the allowed region, the best allowed point is on the boundary, where the derivative is not zero. Every constrained maximization has this feature.
+:::
+
+## Bias and consistency {#sec-map-consistency}
+
+- When $\bar X$ falls inside the interval the estimate equals $\bar X$; clipping pulls it inward. Hence $\hat\theta_{\rm MAP}$ is biased, noticeably so when $\theta$ lies within a few $\sigma_N/\sqrt L$ of an endpoint, where clipping is likely.
+- It is **consistent**. As $L\to\infty$, $\bar X\to\theta$. Since $\theta\in[\theta_1,\theta_2]$, $\mathrm{proj}(\theta)=\theta$, and projecting two points onto an interval never increases their distance: $\lvert\mathrm{proj}(a)-\mathrm{proj}(b)\rvert\le\lvert a-b\rvert$. (If both are inside, nothing moves; if one is outside, it moves toward the other; if both are outside on the same side, both land on the same endpoint.) Therefore
+
+$$
+\lvert\hat\theta_{\rm MAP}-\theta\rvert=\lvert\mathrm{proj}(\bar X)-\mathrm{proj}(\theta)\rvert\le\lvert\bar X-\theta\rvert\ \to\ 0 .
+$$
+
+## MAP versus MMSE when the posterior is truncated {#sec-map-vs-mmse}
+
+Here the posterior is the Gaussian $\mathcal{N}(\bar x,\sigma_N^2/L)$ cut to $[\theta_1,\theta_2]$ and renormalized. Its **mode** is the clipped $\bar x$. Its **mean** is pulled toward the interior whenever the cut is asymmetric. That mean involves the Gaussian CDF $\Phi$ and has no closed form in elementary functions, which is exactly the situation where MAP is the convenient choice.
+
+::: {.callout-tip}
+## Numbers ($\sigma_N^2/L=0.4$, prior $\mathcal{U}[0,2]$)
+
+| $\bar x$ | MAP | MMSE (posterior mean) |
+|---|---|---|
+| $-0.3$ | $0$ (clipped) | $0.409$ |
+| $1.0$ | $1.0$ | $1.000$ |
+| $1.4$ | $1.4$ | $1.229$ |
+| $2.5$ | $2$ (clipped) | $1.640$ |
+
+The two agree only at the center of the interval, where the truncation is symmetric.
+:::
+
+```{python}
+#| label: fig-map
+#| fig-cap: 'Gaussian likelihood ($\sigma_N^2/L=0.4$) with a uniform prior on $[0,2]$. Dashed: the likelihood shape centered at $\bar x$. Shaded: the posterior, i.e. that shape cut to $[0,2]$ and renormalized. The dot is the MAP estimate (the highest point of the posterior, $\bar x$ clipped to the interval); the vertical line is the MMSE estimate (the posterior mean).'
+import numpy as np
+import matplotlib.pyplot as plt
+
+s2, t1, t2 = 0.4, 0.0, 2.0
+th = np.linspace(-1.5, 3.5, 5001)
+dth = th[1] - th[0]
+fig, axes = plt.subplots(1, 3, figsize=(9.5, 2.8), sharey=True)
+for ax, xb in zip(axes, [-0.3, 1.4, 2.5]):
+    shape = np.exp(-(th - xb) ** 2 / (2 * s2))
+    inside = (th >= t1) & (th <= t2)
+    Z = shape[inside].sum() * dth
+    post = np.where(inside, shape, 0.0) / Z
+    th_map = min(max(xb, t1), t2)
+    th_mmse = (th * post).sum() * dth
+    ax.plot(th, shape / Z, "--", color="tab:blue", lw=1)
+    ax.fill_between(th, post, color="tab:red", alpha=0.25)
+    ax.plot(th, post, color="tab:red", lw=1.5)
+    ax.plot([th_map], [np.exp(-(th_map - xb) ** 2 / (2 * s2)) / Z], "o", color="k")
+    ax.axvline(th_mmse, color="k", lw=1)
+    ax.axvspan(t1, t2, color="0.9", zorder=0)
+    ax.set_title(rf"$\bar{{x}}={xb}$: MAP $={th_map:.2f}$, MMSE $={th_mmse:.2f}$", fontsize=9)
+    ax.set_xlabel(r"$\theta$")
+    ax.set_yticks([])
+    ax.spines[["top", "right", "left"]].set_visible(False)
+plt.tight_layout()
+plt.show()
+```
+
+# Linear Estimators and the Orthogonality Principle {#sec-lmmse}
+
+## Why restrict to linear estimators {#sec-why-linear}
+
+- The MMSE estimator needs the full posterior, which can be hard to obtain (@sec-map-vs-mmse) and must be re-derived for every model.
+- Restrict instead to estimators of the form $\hat\theta=a^TX+b$, with a weight vector $a$ and an offset $b$. Finding the best one needs only **means, variances, and covariances**, never a full distribution.
+- The best estimator in this class is the **linear MMSE (LMMSE)** estimator:
+
+$$
+\hat\theta_{\rm LIN}=\arg\min_{\hat\theta=a^TX+b}\ \mathbb{E}\big[(\hat\theta-\theta)^2\big].
+$$
+
+- Linear estimators are analytically tractable, combine easily with other signal-processing blocks, and exist for every model with finite second moments.
+
+Strictly, $a^TX+b$ is *affine*. Treating the constant $1$ as one more "observation" makes it linear in $(1,X)$, which is why it is still called linear.
+
+## Random variables as vectors {#sec-rv-geometry}
+
+The whole LMMSE theory is plane geometry once random variables are treated as vectors.
+
+| Geometry | Random variables |
+|---|---|
+| inner product $\langle U,V\rangle$ | $\mathbb{E}[UV]$ |
+| squared length $\lVert U\rVert^2$ | $\mathbb{E}[U^2]$ |
+| squared distance between $U$ and $V$ | $\mathbb{E}[(U-V)^2]$, so an MSE is a squared distance |
+| $U\perp V$ (orthogonal) | $\mathbb{E}[UV]=0$ |
+| a plane through the origin | all linear combinations of $1,X(0),\dots,X(L-1)$, i.e. all linear estimators |
+
+The LMMSE problem is therefore: **find the point of a plane that is closest to $\theta$.**
+
+```{python}
+#| label: fig-orth
+#| fig-cap: 'The plane of all linear estimators (drawn as a line) and the target $\theta$ above it. The closest point $\hat\theta_{\rm LIN}$ is the foot of the perpendicular. For any other linear estimator $\hat\theta$, the three points form a right triangle, so $\mathbb{E}[(\hat\theta-\theta)^2]=\mathbb{E}[(\hat\theta_{\rm LIN}-\theta)^2]+\mathbb{E}[(\hat\theta_{\rm LIN}-\hat\theta)^2]$.'
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots(figsize=(7.6, 3.0))
+ax.plot([-0.3, 7.0], [0, 0], color="0.3", lw=2)
+ax.text(7.0, -0.36, r"plane of linear estimators $a^TX+b$", ha="right", fontsize=9, color="0.3")
+T, P, Q = (3.2, 2.2), (3.2, 0.0), (0.9, 0.0)
+ax.plot(*zip(T, P), color="tab:red", lw=2)
+ax.plot(*zip(T, Q), color="tab:blue", lw=1.5, ls="--")
+ax.plot(*zip(Q, P), color="tab:green", lw=2.5)
+s = 0.18
+ax.plot([P[0] - s, P[0] - s, P[0]], [0, s, s], color="k", lw=1)
+for pt, lab, off in [(T, r"$\theta$", (0.1, 0.05)), (P, r"$\hat\theta_{\rm LIN}$", (0.08, -0.33)),
+                     (Q, r"$\hat\theta$", (-0.1, -0.33))]:
+    ax.plot(*pt, "o", color="k", ms=5)
+    ax.text(pt[0] + off[0], pt[1] + off[1], lab, fontsize=12)
+ax.text(3.32, 1.05, r"error $\perp$ plane", color="tab:red", fontsize=9)
+ax.text(1.55, 1.25, "any other error", color="tab:blue", fontsize=9, rotation=40)
+ax.text(1.65, 0.12, r"$\hat\theta_{\rm LIN}-\hat\theta$", color="tab:green", fontsize=9)
+ax.set_xlim(-0.4, 7.2)
+ax.set_ylim(-0.5, 2.6)
+ax.set_aspect("equal")
+ax.axis("off")
+plt.tight_layout()
+plt.show()
+```
+
+## The orthogonality principle {#sec-orthogonality}
+
+**Statement.** The LMMSE error is orthogonal to every linear function $A[X]$ of the data (constants included):
+
+$$
+\mathbb{E}\big[(\hat\theta_{\rm LIN}-\theta)\,A[X]\big]=0\qquad\text{for every linear }A[\cdot].
+$$
+
+**Why the perpendicular foot is the closest point.** Take any other linear estimator $\hat\theta$ and add and subtract $\hat\theta_{\rm LIN}$:
+
+$$
+\hat\theta-\theta=(\hat\theta_{\rm LIN}-\theta)-(\hat\theta_{\rm LIN}-\hat\theta).
+$$
+
+*Step 1. Square and average.*
+
+$$
+\mathbb{E}[(\hat\theta-\theta)^2]=\mathbb{E}[(\hat\theta_{\rm LIN}-\theta)^2]+\mathbb{E}[(\hat\theta_{\rm LIN}-\hat\theta)^2]-2\,\mathbb{E}\big[(\hat\theta_{\rm LIN}-\theta)(\hat\theta_{\rm LIN}-\hat\theta)\big].
+$$
+
+*Step 2. The cross term vanishes.* $\hat\theta_{\rm LIN}-\hat\theta$ is a difference of two linear functions of $X$, hence itself a linear function of $X$. By the orthogonality principle the cross term is $0$.
+
+*Step 3. Pythagoras.*
+
+$$
+\mathbb{E}[(\hat\theta-\theta)^2]=\mathbb{E}[(\hat\theta_{\rm LIN}-\theta)^2]+\mathbb{E}[(\hat\theta_{\rm LIN}-\hat\theta)^2]\ \ge\ \mathbb{E}[(\hat\theta_{\rm LIN}-\theta)^2],
+$$
+
+with equality if and only if $\hat\theta=\hat\theta_{\rm LIN}$.
+
+::: {.callout-note}
+## Intuition
+If the error had a component along some direction inside the plane, sliding the estimate along that direction would shorten the error. At the closest point no such direction is left: the error is perpendicular to the whole plane. The MMSE error is orthogonal to **every** function of the data (@sec-mmse-orth), a larger set than the linear functions; projecting onto a larger set can only get closer, so $\mathrm{MMSE}\le\mathrm{MSE}_{\rm LIN}$. The two are equal when $\mathbb{E}[\theta\mid X]$ happens to be linear in $X$, as in the jointly Gaussian running example.
+:::
+
+## Normal equations {#sec-normal-eq}
+
+Minimize $J(a,b)=\mathbb{E}[(a^TX+b-\theta)^2]$. By the chain rule, the outer derivative is $2(a^TX+b-\theta)$ and the inner derivative of $a^TX+b-\theta$ is $1$ with respect to $b$ and $X$ with respect to $a$. Setting both partial derivatives to zero:
+
+$$
+\frac{\partial J}{\partial b}=2\,\mathbb{E}[a^TX+b-\theta]=0,\qquad \frac{\partial J}{\partial a}=2\,\mathbb{E}\big[(a^TX+b-\theta)X\big]=0 .
+$$
+
+Multiplying each equation by $-\tfrac12$ (allowed, because the right side is $0$):
+
+$$
+\mathbb{E}[\theta-a^TX-b]=0,\qquad \mathbb{E}\big[(\theta-a^TX-b)X\big]=0 .
+$$
+
+::: {.callout-warning}
+## Pitfall: the "sign flip"
+The sign change is only a rewrite: multiplying "$\dots=0$" by $-1$ changes nothing. It lets us name the **residual** $e\triangleq\theta-a^TX-b$ (what is left of $\theta$ after the linear estimate). The two equations say that the residual is orthogonal to $1$ (it has zero mean) and to every component of $X$: exactly the orthogonality principle.
+:::
+
+## Closed form {#sec-lmmse-closed}
+
+| Symbol | Meaning | Size |
+|---|---|---|
+| $\mu_X=\mathbb{E}[X]$, $m_\theta=\mathbb{E}[\theta]$ | means of the data and of the parameter | $L\times1$, scalar |
+| $X_c=X-\mu_X$, $\theta_c=\theta-m_\theta$ | centered versions (subscript $c$) | $L\times1$, scalar |
+| $C_{XX}=\mathbb{E}[X_cX_c^T]$ | covariance matrix of the data | $L\times L$ |
+| $C_{X\theta}=\mathbb{E}[X_c\,\theta_c]$ | cross-covariance of data and parameter | $L\times1$ |
+| $C_{\theta X}=\mathbb{E}[\theta_c\,X_c^T]=C_{X\theta}^T$ | the same numbers written as a row | $1\times L$ |
+| $\mathrm{Var}(\theta)=\mathbb{E}[\theta_c^2]$ | variance of the parameter | scalar |
+
+*Step 1. Solve the first equation for $b$.* $\mathbb{E}[\theta]-a^T\mathbb{E}[X]-b=0$ gives
+
+$$
+b=m_\theta-a^T\mu_X .
+$$
+
+$a^T$ is a constant row, so it comes out of the expectation: $\mathbb{E}[a^TX]=a^T\mathbb{E}[X]$ (linearity, entry by entry).
+
+*Step 2. Put $b$ into the residual.*
+
+$$
+e=\theta-a^TX-(m_\theta-a^T\mu_X)=(\theta-m_\theta)-a^T(X-\mu_X)=\theta_c-a^TX_c .
+$$
+
+The means do not disappear from the *estimator* (they live in $b$), but in the *residual* the shifts cancel and only centered quantities remain.
+
+*Step 3. Center the data in the second equation.* Write $X=X_c+\mu_X$. Then $\mathbb{E}[eX]=\mathbb{E}[eX_c]+\mathbb{E}[e]\,\mu_X$, and the first equation says $\mathbb{E}[e]=0$. So the second equation becomes
+
+$$
+\mathbb{E}\big[(\theta_c-a^TX_c)\,X_c\big]=0 .
+$$
+
+*Step 4. Expand.* $a^TX_c$ is a scalar, so $a^TX_c=X_c^Ta$, and a scalar may be moved freely: $(a^TX_c)\,X_c=X_c\,(X_c^Ta)=(X_cX_c^T)\,a$. Since $a$ is constant, it comes out of the expectation:
+
+$$
+\mathbb{E}[X_c\theta_c]-\mathbb{E}[X_cX_c^T]\,a=0\quad\Longleftrightarrow\quad C_{XX}\,a=C_{X\theta}.
+$$
+
+*Step 5. Solve* (assuming $C_{XX}$ is invertible, see @sec-cxx):
+
+$$
+\boxed{a=C_{XX}^{-1}C_{X\theta},\qquad b=m_\theta-a^T\mu_X}
+$$
+
+## The attained MSE {#sec-lmmse-mse}
+
+*Step 1.* Write one factor of $e^2$ using Step 2 above: $\mathrm{MSE}_{\rm LIN}=\mathbb{E}[e^2]=\mathbb{E}[e(\theta_c-a^TX_c)]=\mathbb{E}[e\,\theta_c]-a^T\mathbb{E}[X_c\,e]$, and the last term is $0$ (Step 3).
+
+*Step 2.* $\mathbb{E}[e\,\theta_c]=\mathbb{E}[(\theta_c-a^TX_c)\theta_c]=\mathbb{E}[\theta_c^2]-a^T\mathbb{E}[X_c\theta_c]=\mathrm{Var}(\theta)-a^TC_{X\theta}$.
+
+*Step 3.* $a^T=(C_{XX}^{-1}C_{X\theta})^T=C_{\theta X}C_{XX}^{-1}$, because $C_{XX}$ is symmetric and so is its inverse.
+
+$$
+\boxed{\mathrm{MSE}_{\rm LIN}=\mathrm{Var}(\theta)-C_{\theta X}\,C_{XX}^{-1}\,C_{X\theta}}
+$$
+
+The subtracted term is a quadratic form in the positive definite matrix $C_{XX}^{-1}$, so it is $\ge0$. Using the data never hurts compared with the best constant guess $m_\theta$, whose MSE is $\mathrm{Var}(\theta)$. Together with @sec-orthogonality:
+
+$$
+\mathrm{MMSE}\ \le\ \mathrm{MSE}_{\rm LIN}\ \le\ \mathrm{Var}(\theta).
+$$
+
+## When is $C_{XX}$ invertible? {#sec-cxx}
+
+For any vector $v$,
+
+$$
+v^TC_{XX}v=\mathbb{E}\big[(v^TX_c)^2\big]=\mathrm{Var}(v^TX)\ \ge\ 0,
+$$
+
+and it is $0$ only if the combination $v^TX$ is a constant. So $C_{XX}$ is positive definite, hence invertible, exactly when **no nonzero linear combination of the observations is constant** (no observation is a fixed linear function of the others). Independent noise guarantees this: if every sample contains its own noise of variance $\sigma_N^2>0$, then $C_{XX}=(\text{signal part})+\sigma_N^2\mathbf{I}$ and $v^TC_{XX}v\ge\sigma_N^2\lVert v\rVert^2>0$ for $v\neq0$.
+
+## One observation: slope and correlation {#sec-lmmse-scalar}
+
+With a single scalar observation $X$, $C_{XX}=\mathrm{Var}(X)$ and $C_{X\theta}=\mathrm{Cov}(X,\theta)$. The closed form becomes
+
+$$
+a=\frac{\mathrm{Cov}(X,\theta)}{\mathrm{Var}(X)},\qquad b=m_\theta-a\,\mu_X,
+$$
+
+$$
+\mathrm{MSE}_{\rm LIN}=\mathrm{Var}(\theta)-\frac{\mathrm{Cov}(X,\theta)^2}{\mathrm{Var}(X)}=\mathrm{Var}(\theta)\Big[1-\frac{\mathrm{Cov}(X,\theta)^2}{\mathrm{Var}(X)\,\mathrm{Var}(\theta)}\Big]=\mathrm{Var}(\theta)\,(1-\rho^2),
+$$
+
+where $\rho=\mathrm{Cov}(X,\theta)/\sqrt{\mathrm{Var}(X)\mathrm{Var}(\theta)}$ is the correlation coefficient.
+
+::: {.callout-note}
+## Intuition
+The slope $a$ says how much $\theta$ moves, on average, per unit change of $X$. $\rho^2$ is the fraction of $\theta$'s variance that a straight line in $X$ can explain. $\rho=0$: the data are useless and the MSE stays $\mathrm{Var}(\theta)$. $\lvert\rho\rvert=1$: $\theta$ is an exact straight line in $X$ and the MSE is $0$.
+:::
+
+::: {.callout-tip}
+## Numbers (one sample of the running example)
+$X=\theta+N$ with $\mathrm{Var}(\theta)=1$ and $\mathrm{Var}(N)=4$. Then $\mathrm{Var}(X)=1+4=5$ and $\mathrm{Cov}(X,\theta)=\mathrm{Var}(\theta)+\mathrm{Cov}(N,\theta)=1+0=1$. So $a=1/5$, $\rho^2=1^2/(5\cdot1)=0.2$, and $\mathrm{MSE}_{\rm LIN}=1\cdot(1-0.2)=0.8$, which matches $\sigma_N^2\sigma_\theta^2/(\sigma_N^2+\sigma_\theta^2)=4/5$.
+:::
+
+## The running example in vector form {#sec-lmmse-vector}
+
+Write the model as $X=\theta\mathbf{1}+N$ with $\mathbb{E}[\theta]=0$, $\mathrm{Cov}(N)=\sigma_N^2\mathbf{I}$, and $\theta$ independent of $N$.
+
+- **Why $b=0$.** $\mu_X=\mathbb{E}[\theta]\mathbf{1}+\mathbb{E}[N]=0$ and $m_\theta=0$, so $b=m_\theta-a^T\mu_X=0$. Both $\mathbb{E}[\theta]=0$ and $\mathbb{E}[N]=0$ are part of the model.
+- **The entries of $C_{XX}$.** Using independence ($\mathbb{E}[\theta N(j)]=\mathbb{E}[\theta]\,\mathbb{E}[N(j)]=0$):
+
+$$
+\mathbb{E}[X(i)X(j)]=\mathbb{E}[\theta^2]+\mathbb{E}[\theta N(j)]+\mathbb{E}[N(i)\theta]+\mathbb{E}[N(i)N(j)]=\sigma_\theta^2+0+0+\sigma_N^2\,\delta_{ij},
+$$
+
+so $C_{XX}=\sigma_\theta^2\mathbf{1}\mathbf{1}^T+\sigma_N^2\mathbf{I}$. Every pair of samples shares the same $\theta$, which gives the covariance $\sigma_\theta^2$ off the diagonal; on the diagonal each sample adds its own noise, giving $\sigma_\theta^2+\sigma_N^2$.
+- **The cross-covariance.** $\mathbb{E}[X(i)\theta]=\mathbb{E}[\theta^2]+\mathbb{E}[N(i)\theta]=\sigma_\theta^2$, so $C_{X\theta}=\sigma_\theta^2\mathbf{1}$.
+- **Orthogonality, one sample at a time.** The orthogonality principle requires $\mathbb{E}[(a^TX-\theta)\,MX]=0$ for every constant row vector $M$ (every linear function $MX$ of the data). Choosing $M=e_i^T$, the $i$-th unit row vector, picks out one sample: $\mathbb{E}[(a^TX-\theta)X(i)]=0$ for $i=0,\dots,L-1$. Stacking these $L$ scalar equations into one row gives $\mathbb{E}[(a^TX-\theta)X^T]=\mathbf{0}^T$, i.e. $a^T\mathbb{E}[XX^T]=\mathbb{E}[\theta X^T]$. This is the same set of equations written compactly, not a stronger condition: any $M$ is a combination of the $e_i^T$, so the $L$ equations imply all the others. Its solution is the optimal linear estimator.
+- **Solve.** By symmetry all weights are equal, $a=c\mathbf{1}$. Using $\mathbf{1}^T\mathbf{1}=L$,
+
+$$
+\big(\sigma_\theta^2\mathbf{1}\mathbf{1}^T+\sigma_N^2\mathbf{I}\big)c\mathbf{1}=c\big(L\sigma_\theta^2+\sigma_N^2\big)\mathbf{1}\overset{!}{=}\sigma_\theta^2\mathbf{1}
+\quad\Longrightarrow\quad c=\frac{\sigma_\theta^2}{\sigma_N^2+L\sigma_\theta^2}.
+$$
+
+- **Result.**
+
+$$
+\hat\theta_{\rm LIN}=c\,\mathbf{1}^TX=cL\,\bar X=\frac{\sigma_\theta^2}{\sigma_\theta^2+\sigma_N^2/L}\,\bar X,\qquad \mathrm{MSE}_{\rm LIN}=\sigma_\theta^2-\sigma_\theta^2\mathbf{1}^T(c\mathbf{1})=\sigma_\theta^2(1-cL).
+$$
+
+This is exactly the MMSE estimator of @sec-gauss-example with $m_\theta=0$: in the Gaussian case the best estimator is already linear, so restricting to linear estimators loses nothing.
+
+::: {.callout-tip}
+## Numbers
+$c=1/(4+10)=1/14$ per sample, so the weight on $\bar X$ is $cL=10/14=5/7$ and $\mathrm{MSE}_{\rm LIN}=1\cdot(1-10/14)=2/7\approx0.2857$, equal to the MMSE.
+:::
+
+# Estimation Bounds for Random Parameters {#sec-ww}
+
+## Why bounds {#sec-why-bounds}
+
+To judge an estimator, compare its MSE with the best possible value. For random $\theta$ that value is the MMSE (@sec-mmse-value): for every estimator,
+
+$$
+\mathbb{E}\big[(\theta-\hat\theta(X))^2\big]\ \ge\ \mathbb{E}_X\big[\mathrm{Var}(\theta\mid X)\big],\qquad\text{with equality at }\hat\theta=\mathbb{E}[\theta\mid X].
+$$
+
+But the posterior variance can be harder to compute than the posterior mean (@sec-map-vs-mmse). We therefore want lower bounds that are easier to evaluate, even if they are not tight. The **Weinstein–Weiss** construction produces a whole family of them.
+
+## The Cauchy–Schwarz inequality {#sec-cs}
+
+For random variables $U$ and $V$,
+
+$$
+\lvert\mathbb{E}[UV]\rvert\ \le\ \sqrt{\mathbb{E}[U^2]}\,\sqrt{\mathbb{E}[V^2]} .
+$$
+
+*Proof.* For every real $t$, $\mathbb{E}[(U-tV)^2]\ge0$, because it is the average of a square. Expanding,
+
+$$
+\mathbb{E}[U^2]-2t\,\mathbb{E}[UV]+t^2\,\mathbb{E}[V^2]\ \ge\ 0\qquad\text{for every }t .
+$$
+
+Choose the best multiple of $V$ for approximating $U$, $t^\star=\mathbb{E}[UV]/\mathbb{E}[V^2]$ (assuming $\mathbb{E}[V^2]>0$):
+
+$$
+\mathbb{E}[U^2]-2\frac{(\mathbb{E}[UV])^2}{\mathbb{E}[V^2]}+\frac{(\mathbb{E}[UV])^2}{\mathbb{E}[V^2]}=\mathbb{E}[U^2]-\frac{(\mathbb{E}[UV])^2}{\mathbb{E}[V^2]}\ \ge\ 0,
+$$
+
+which rearranges to $(\mathbb{E}[UV])^2\le\mathbb{E}[U^2]\,\mathbb{E}[V^2]$. Equality holds exactly when the leftover $\mathbb{E}[(U-t^\star V)^2]$ is zero, i.e. $U=t^\star V$. Geometrically: the cosine of the angle between $U$ and $V$ never exceeds $1$ in absolute value.
+
+## Building a bound {#sec-ww-construction}
+
+Choose a **test function** $\psi(x,\theta)$ that satisfies the zero-mean condition for every $x$:
+
+$$
+\begin{aligned}
+&\int\psi(x,\theta)\,p_{X,\theta}(x,\theta)\,d\theta=0\\
+\Longleftrightarrow\quad&\int\psi(x,\theta)\,p_{\theta\mid X}(\theta\mid x)\,d\theta=0\\
+\Longleftrightarrow\quad&\mathbb{E}[\psi\mid X=x]=0 .
+\end{aligned}
+$$
+
+(The middle form divides the left one by $p_X(x)>0$, using $p_{X,\theta}=p_{\theta\mid X}\,p_X$.)
+
+*Step 1. The estimator is invisible to $\psi$.* For any estimator $\hat\theta(X)$, the value $\hat\theta(x)$ is a constant inside the $\theta$-integral, so
+
+$$
+\mathbb{E}\big[\hat\theta(X)\,\psi(X,\theta)\big]=\int\hat\theta(x)\Big[\int\psi(x,\theta)\,p_{X,\theta}(x,\theta)\,d\theta\Big]dx=\int\hat\theta(x)\cdot0\,dx=0 .
+$$
+
+*Step 2. The same correlation for every estimator.*
+
+$$
+\mathbb{E}\big[(\theta-\hat\theta(X))\,\psi\big]=\mathbb{E}[\theta\psi]-\mathbb{E}[\hat\theta\,\psi]=\mathbb{E}[\theta\psi].
+$$
+
+*Step 3. Cauchy–Schwarz* with $U=\theta-\hat\theta(X)$ and $V=\psi$:
+
+$$
+\lvert\mathbb{E}[\theta\psi]\rvert=\big\lvert\mathbb{E}[(\theta-\hat\theta)\psi]\big\rvert\ \le\ \sqrt{\mathbb{E}[(\theta-\hat\theta)^2]}\,\sqrt{\mathbb{E}[\psi^2]} .
+$$
+
+(Equivalently, first use $\lvert\mathbb{E}[Z]\rvert\le\mathbb{E}[\lvert Z\rvert]$ to get $\lvert\mathbb{E}[UV]\rvert\le\mathbb{E}[\lvert U\rvert\,\lvert V\rvert]$, then apply Cauchy–Schwarz to $\lvert U\rvert$ and $\lvert V\rvert$; the result is the same.)
+
+*Step 4. Square and divide by $\mathbb{E}[\psi^2]$:*
+
+$$
+\boxed{\mathbb{E}\big[(\theta-\hat\theta(X))^2\big]\ \ge\ \frac{\big(\mathbb{E}[\theta\,\psi(X,\theta)]\big)^2}{\mathbb{E}[\psi(X,\theta)^2]}\qquad\text{for every estimator }\hat\theta}
+$$
+
+The same steps work with any function $g(\theta)$ in place of $\theta$, bounding $\mathbb{E}[(g(\theta)-\hat\theta)^2]$.
+
+::: {.callout-note}
+## Intuition
+$\psi$ measures something about $\theta$ that the data cannot see on average ($\mathbb{E}[\psi\mid X]=0$). The more strongly $\theta$ is correlated with such an invisible quantity, the larger the error that every estimator must make.
+:::
+
+## The canonical choice recovers the MMSE {#sec-ww-canonical}
+
+"Canonical" means the natural, standard choice. Take the posterior deviation
+
+$$
+\psi(x,\theta)=\theta-\mathbb{E}[\theta\mid x].
+$$
+
+- **Zero mean:** $\mathbb{E}[\psi\mid X=x]=\mathbb{E}[\theta\mid x]-\mathbb{E}[\theta\mid x]=0$.
+- **Numerator:** write $\theta=\psi+\mathbb{E}[\theta\mid X]$. Then $\mathbb{E}[\theta\psi]=\mathbb{E}[\psi^2]+\mathbb{E}\big[\mathbb{E}[\theta\mid X]\,\psi\big]$. The last term is $0$ by the toolkit of @sec-tower: $\mathbb{E}[\theta\mid X]$ is a function of $X$, so by the tower property and pulling it out, $\mathbb{E}\big[\mathbb{E}[\theta\mid X]\,\psi\big]=\mathbb{E}_X\big[\mathbb{E}[\theta\mid X]\cdot\mathbb{E}[\psi\mid X]\big]=\mathbb{E}_X\big[\mathbb{E}[\theta\mid X]\cdot0\big]=0$. Hence $\mathbb{E}[\theta\psi]=\mathbb{E}[\psi^2]$.
+- **Bound:** $\dfrac{(\mathbb{E}[\psi^2])^2}{\mathbb{E}[\psi^2]}=\mathbb{E}[\psi^2]=\mathbb{E}\big[(\theta-\mathbb{E}[\theta\mid X])^2\big]=\mathrm{MMSE}$.
+
+So the family contains the best possible bound. Other choices of $\psi$ trade tightness for easier computation.
+
+## Catalog 1: the Bayesian Cramér–Rao bound {#sec-ww-bcrb}
+
+Choose the **score of the joint density**:
+
+$$
+\psi(x,\theta)=\frac{\partial}{\partial\theta}\ln p_{X,\theta}(x,\theta)=\frac{\partial_\theta\,p_{X,\theta}(x,\theta)}{p_{X,\theta}(x,\theta)} ,
+$$
+
+and assume that $p_{X,\theta}$ and $\theta\,p_{X,\theta}$ vanish as $\theta\to\pm\infty$.
+
+- **Zero mean:** $\int\psi\,p_{X,\theta}\,d\theta=\int\partial_\theta p_{X,\theta}\,d\theta=\big[p_{X,\theta}\big]_{\theta=-\infty}^{\infty}=0$.
+- **Numerator**, by integration by parts ($\int u\,dv=[uv]-\int v\,du$ with $u=\theta$, $dv=\partial_\theta p_{X,\theta}\,d\theta$):
+
+$$
+\begin{aligned}
+\mathbb{E}[\theta\psi]&=\int\Big[\int\theta\,\partial_\theta p_{X,\theta}\,d\theta\Big]dx\\
+&=\int\Big(\big[\theta\,p_{X,\theta}\big]_{-\infty}^{\infty}-\int p_{X,\theta}\,d\theta\Big)dx\\
+&=\int\big(0-p_X(x)\big)\,dx=-1 .
+\end{aligned}
+$$
+
+Only its square enters the bound, so the sign is irrelevant:
+
+$$
+\boxed{\mathbb{E}\big[(\theta-\hat\theta)^2\big]\ \ge\ \frac{1}{\mathbb{E}\Big[\big(\partial_\theta\ln p_{X,\theta}(X,\theta)\big)^2\Big]}}
+$$
+
+@sec-bcrb evaluates it for the running example.
+
+::: {.callout-warning}
+## Pitfall: the CRB is a local bound
+The score is a derivative: it only describes how the joint density changes under *infinitesimal* moves of $\theta$. When large errors are likely, for example when the data cannot tell two distant values of $\theta$ apart, the bound does not see them and can be far too optimistic.
+
+**Example.** Let $\theta$ be $+1$ or $-1$ with probability $\tfrac12$ each, each peak slightly spread as $\mathcal{N}(\pm1,0.01)$, and observe one very noisy sample $X=\theta+N$ with $\sigma_N^2=100$.
+
+| Quantity | Value |
+|---|---|
+| Bayesian CRB | $\approx0.0100$: the sharp peaks have huge curvature (prior information $\approx1/0.01=100$) |
+| Weinstein–Weiss bound (@sec-ww-lr, $s=\tfrac12$, best shift $h\approx2$) | $\approx0.50$ |
+| MMSE | $\approx1.00$: the data barely tell $+1$ from $-1$, so the best estimate stays near $0$ |
+:::
+
+## Catalog 2: the Bhattacharyya bound {#sec-ww-bhatt}
+
+A higher-order generalization of the CRB. Use the normalized derivatives $\psi_i=\frac{1}{p_{X,\theta}}\,\partial_\theta^{\,i}p_{X,\theta}$, $i=1,\dots,N$ (the case $N=1$ is the score), and the combination $\psi=\sum_i a_i\psi_i$. Optimizing over the coefficients $a_i$ gives
+
+$$
+\mathbb{E}\big[(\theta-\hat\theta)^2\big]\ \ge\ c^TC^{-1}c,\qquad c_i=\mathbb{E}[\theta\,\psi_i],\quad C_{ij}=\mathbb{E}[\psi_i\psi_j].
+$$
+
+Integration by parts gives $c=(-1,0,\dots,0)^T$, so the bound is the $(1,1)$ entry of $C^{-1}$, which is never smaller than $1/C_{11}$, the Bayesian CRB. It can be tighter, at the price of higher derivatives.
+
+## Catalog 3: the likelihood-ratio form {#sec-ww-lr}
+
+**Idea.** Instead of an infinitesimal derivative, compare $\theta$ with finitely shifted values $\theta\pm h$, which asks "can the data tell $\theta$ from $\theta+h$?" This lets the bound see large errors.
+
+Define the likelihood ratio of the joint density,
+
+$$
+\Lambda(x;\theta+h,\theta)=\frac{p_{X,\theta}(x,\theta+h)}{p_{X,\theta}(x,\theta)},
+$$
+
+and, for $s\in(0,1)$, the test function
+
+$$
+\psi(x,\theta)=\Lambda^{s}(x;\theta+h,\theta)-\Lambda^{1-s}(x;\theta-h,\theta).
+$$
+
+*Step 1. Zero mean.* Multiply out $\Lambda^s\,p_{X,\theta}$ and $\Lambda^{1-s}\,p_{X,\theta}$:
+
+$$
+\int\psi\,p_{X,\theta}\,d\theta=\int p_{X,\theta}(x,\theta+h)^{s}\,p_{X,\theta}(x,\theta)^{1-s}\,d\theta-\int p_{X,\theta}(x,\theta-h)^{1-s}\,p_{X,\theta}(x,\theta)^{s}\,d\theta .
+$$
+
+Substitute $\theta=\phi+h$ in the second integral; it becomes $\int p_{X,\theta}(x,\phi)^{1-s}\,p_{X,\theta}(x,\phi+h)^{s}\,d\phi$, identical to the first. The difference is $0$ for every $x$.
+
+*Step 2. Numerator.* Repeat with the extra factor $\theta$. After the same substitution the second integral carries $(\phi+h)$ instead of $\phi$, so everything cancels except the shift:
+
+$$
+\mathbb{E}[\theta\psi]=-h\iint p_{X,\theta}(x,\theta+h)^{s}\,p_{X,\theta}(x,\theta)^{1-s}\,d\theta\,dx=-h\,\mathbb{E}\big[\Lambda^{s}(X;\theta+h,\theta)\big].
+$$
+
+*Step 3. The bound*, maximized over the free parameters:
+
+$$
+\mathbb{E}\big[(\theta-\hat\theta)^2\big]\ \ge\ \sup_{h,\,s}\ \frac{h^2\,\Big(\mathbb{E}\big[\Lambda^{s}(X;\theta+h,\theta)\big]\Big)^2}{\mathbb{E}\Big[\big(\Lambda^{s}(X;\theta+h,\theta)-\Lambda^{1-s}(X;\theta-h,\theta)\big)^2\Big]} .
+$$
+
+::: {.callout-warning}
+## Pitfall: the numerator
+$\mathbb{E}[\psi]=0$ by construction (Step 1), so the numerator is $(\mathbb{E}[\theta\psi])^2$, not $(\mathbb{E}[\psi])^2$, which would make the bound trivially zero. The factor $h$ comes from the $\theta$ in $\mathbb{E}[\theta\psi]$.
+:::
+
+**The common choice $s=\tfrac12$.** Define the overlap
+
+$$
+\eta(h)=\mathbb{E}\big[\Lambda^{1/2}(X;\theta+h,\theta)\big]=\iint\sqrt{p_{X,\theta}(x,\theta+h)\,p_{X,\theta}(x,\theta)}\,dx\,d\theta ,
+$$
+
+which is $1$ if shifting $\theta$ by $h$ changes nothing and near $0$ if the shifted and unshifted densities do not overlap. Write $\Lambda_\pm=\Lambda(X;\theta\pm h,\theta)$. If the prior is positive on the whole real line, expanding the square in the denominator gives
+
+$$
+\mathbb{E}\big[(\Lambda_+^{1/2}-\Lambda_-^{1/2})^2\big]=\mathbb{E}[\Lambda_+]+\mathbb{E}[\Lambda_-]-2\,\mathbb{E}\big[\Lambda_+^{1/2}\Lambda_-^{1/2}\big]=1+1-2\,\eta(2h).
+$$
+
+- $\mathbb{E}[\Lambda_\pm]=\iint p_{X,\theta}(x,\theta\pm h)\,dx\,d\theta=1$: the shifted joint density still integrates to $1$.
+- $\mathbb{E}\big[\Lambda_+^{1/2}\Lambda_-^{1/2}\big]=\iint\sqrt{p_{X,\theta}(x,\theta+h)\,p_{X,\theta}(x,\theta-h)}\,dx\,d\theta=\eta(2h)$, after shifting $\theta$ by $h$ (the two arguments are $2h$ apart).
+
+Hence
+
+$$
+\mathrm{WW}_{1/2}(h)=\frac{h^2\,\eta(h)^2}{2\,\big(1-\eta(2h)\big)} .
+$$
+
+- As $h\to0$ it reduces to the Bayesian CRB.
+- **Bimodal example** of @sec-ww-bcrb: $h=2$ is the distance between the peaks. Shifting by $2$ makes one peak land on the other, so $\eta(2)\approx\tfrac12e^{-4/800}\approx0.4975$, while $\eta(4)\approx0$; hence $\mathrm{WW}_{1/2}(2)\approx4\cdot0.4975^2/2\approx0.495$.
+- **Gaussian running example:** the curve is largest as $h\to0$, where it equals $2/7$, the MMSE. For a Gaussian problem the CRB is already tight (@sec-bcrb-attained).
+
+```{python}
+#| label: fig-ww
+#| fig-cap: 'Weinstein–Weiss bound with $s=\frac12$ as a function of the shift $h$. Left: bimodal prior ($\pm1$, spread $0.1$) and one observation with $\sigma_N^2=100$; the bound jumps to about $0.5$ when $h$ matches the distance between the peaks, while the Bayesian CRB (the $h\to0$ limit) is only about $0.01$. Right: Gaussian running example; the bound is largest as $h\to0$ and equals the MMSE $2/7$ there.'
+import numpy as np
+import matplotlib.pyplot as plt
+
+def gauss(t, m, v):
+    return np.exp(-(t - m) ** 2 / (2 * v)) / np.sqrt(2 * np.pi * v)
+
+# bimodal prior, one observation with noise variance 100
+v, sN2 = 0.01, 100.0
+prior = lambda t: 0.5 * gauss(t, 1.0, v) + 0.5 * gauss(t, -1.0, v)
+th = np.linspace(-3, 3, 30001)
+dth = th[1] - th[0]
+p = prior(th)
+eta = lambda h: np.exp(-h ** 2 / (8 * sN2)) * np.sum(np.sqrt(prior(th + h) * p)) * dth
+hs = np.linspace(0.02, 4.0, 300)
+ww = np.array([h ** 2 * eta(h) ** 2 / (2 * (1 - eta(2 * h))) for h in hs])
+dp = 0.5 * gauss(th, 1, v) * (-(th - 1) / v) + 0.5 * gauss(th, -1, v) * (-(th + 1) / v)
+crb = 1 / (1 / sN2 + np.sum(dp ** 2 / np.maximum(p, 1e-300)) * dth)
+# MMSE through the two-component Gaussian posterior
+s2 = 1 / (1 / v + 1 / sN2)
+x = np.linspace(-60, 60, 120001)
+dx = x[1] - x[0]
+w1, w2 = 0.5 * gauss(x, 1, v + sN2), 0.5 * gauss(x, -1, v + sN2)
+px = w1 + w2
+m1, m2 = s2 * (1 / v + x / sN2), s2 * (-1 / v + x / sN2)
+a1, a2 = w1 / px, w2 / px
+mbar = a1 * m1 + a2 * m2
+mmse = np.sum(px * (s2 + a1 * (m1 - mbar) ** 2 + a2 * (m2 - mbar) ** 2)) * dx
+
+# Gaussian running example: eta(h) = exp(-h^2 J / 8), J = L/sN2 + 1/st2
+J = 10 / 4 + 1
+hg = np.linspace(0.01, 2.5, 300)
+u = hg ** 2 * J / 2
+wwg = (1 / J) * u / (2 * np.sinh(u / 2))
+
+fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.0))
+ax = axes[0]
+ax.plot(hs, ww, color="tab:purple", lw=2, label=r"WW, $s=1/2$")
+ax.axhline(mmse, color="k", ls="--", lw=1, label=f"MMSE = {mmse:.2f}")
+ax.axhline(crb, color="tab:orange", lw=1.5, label=f"Bayesian CRB = {crb:.3f}")
+ax.set_xlabel(r"shift $h$")
+ax.set_title("bimodal prior", fontsize=10)
+ax.set_ylim(0, 1.1)
+ax.legend(frameon=False, fontsize=8, loc="center right")
+ax = axes[1]
+ax.plot(hg, wwg, color="tab:purple", lw=2, label=r"WW, $s=1/2$")
+ax.axhline(1 / J, color="k", ls="--", lw=1, label="MMSE = Bayesian CRB = 2/7")
+ax.set_xlabel(r"shift $h$")
+ax.set_title("Gaussian running example", fontsize=10)
+ax.set_ylim(0, 0.35)
+ax.legend(frameon=False, fontsize=8, loc="lower left")
+for ax in axes:
+    ax.spines[["top", "right"]].set_visible(False)
+plt.tight_layout()
+plt.show()
+```
+
+# The Cramér–Rao Lower Bound (θ Fixed) {#sec-crlb}
+
+Back to a fixed, unknown $\theta$. Write $f(x\mid\theta)=p_{X\mid\theta}(x\mid\theta)$ for the density of the data, and $n$ for the number of samples in the examples ($n$ plays the role of $L$).
+
+## The score {#sec-score}
+
+$$
+g(\theta;x)=\frac{\partial}{\partial\theta}\log f(x\mid\theta).
+$$
+
+- $\ell(\theta;x)=\log f(x\mid\theta)$ is the **log-likelihood**: the probability (or density) of the observed data, read as a function of $\theta$, then logged. The score is its slope.
+- **Why the log.** Likelihoods of independent samples multiply; the log turns the product into a sum, which is easy to differentiate. The log is increasing, so the location of the maximum does not change.
+- **Reading the score.** Its sign tells which direction of $\theta$ makes the observed data more likely; its size tells how strongly. Think of it as the **pull** the data exert on $\theta$.
+
+**Which quantity is "the parameter"?** It depends on the model family and on what is unknown. For a binomial count with known number of trials $n$, the unknown is the success probability $\pi$. For Gaussian samples with known variance $\sigma^2$, the unknown is the mean $\mu$. In this section the parameter is **fixed but unknown**: a deterministic number that we do not know, with no prior attached.
+
+**Binomial example, step by step.** $K\sim\mathrm{Binomial}(n,\pi)$: $P(K=k)=\binom{n}{k}\pi^k(1-\pi)^{n-k}$.
+
+*Step 1. Log-likelihood.* Read $P(K=k)$ as a function of $\pi$ for the observed $k$, and take the log (the log of a product is the sum of the logs, and $\log\pi^k=k\log\pi$):
+
+$$
+\ell(\pi;k)=\log\binom{n}{k}+k\log\pi+(n-k)\log(1-\pi).
+$$
+
+*Step 2. Differentiate in $\pi$.* $\log\binom nk$ contains no $\pi$, so its derivative is $0$; $\frac{d}{d\pi}k\log\pi=\frac{k}{\pi}$; and by the chain rule (inner derivative $-1$) $\frac{d}{d\pi}(n-k)\log(1-\pi)=-\frac{n-k}{1-\pi}$:
+
+$$
+g(\pi;k)=\frac{k}{\pi}-\frac{n-k}{1-\pi}.
+$$
+
+*Step 3. Common denominator.*
+
+$$
+g(\pi;k)=\frac{k(1-\pi)-(n-k)\pi}{\pi(1-\pi)}=\frac{k-n\pi}{\pi(1-\pi)}=\frac{n}{\pi(1-\pi)}\Big(\frac kn-\pi\Big).
+$$
+
+$k/n$ is the observed success fraction. If $k/n>\pi$ the score is positive and increasing $\pi$ raises the likelihood; if $k/n<\pi$ it is negative; if $k/n=\pi$ the data exert no pull.
+
+::: {.callout-tip}
+## Numbers ($n=10$, $\pi=0.6$)
+$g=\dfrac{k}{0.6}-\dfrac{10-k}{0.4}=\tfrac53k-25+\tfrac52k=\dfrac{25}{6}k-25$.
+
+| $k$ | $4$ | $6$ | $8$ | $9$ |
+|---|---|---|---|---|
+| $k/n$ | $0.4$ | $0.6$ | $0.8$ | $0.9$ |
+| score | $-8.33$ | $0$ | $+8.33$ | $+12.5$ |
+
+Check with the factored form: $\frac{10}{0.24}(0.4-0.6)=41.67\times(-0.2)=-8.33$.
+:::
+
+**Is the zero of the score the maximum?** The second derivative is
+
+$$
+\ell''(\pi)=-\frac{k}{\pi^2}-\frac{n-k}{(1-\pi)^2}<0\qquad\text{for all }\pi\in(0,1),
+$$
+
+so $\ell$ is strictly concave: the score is strictly decreasing, crosses zero at most once, and that crossing is the global maximum. Hence $\hat\pi_{\rm ML}=k/n$ (for $k=0$ or $k=n$ the maximum sits at the boundary, which is again $k/n$).
+
+## The score has zero mean {#sec-score-mean}
+
+**Claim.** $\mathbb{E}[g(\theta;X)]=0$, where the average is over $X\sim f(x\mid\theta)$ at the same $\theta$.
+
+*Step 1. Derivative of a log.* $\dfrac{\partial}{\partial\theta}\log f(x\mid\theta)=\dfrac{1}{f(x\mid\theta)}\,\dfrac{\partial f(x\mid\theta)}{\partial\theta}$.
+
+*Step 2. Write the average as an integral; $f$ cancels.*
+
+$$
+\mathbb{E}[g]=\int\frac{1}{f(x\mid\theta)}\frac{\partial f(x\mid\theta)}{\partial\theta}\,f(x\mid\theta)\,dx=\int\frac{\partial f(x\mid\theta)}{\partial\theta}\,dx .
+$$
+
+*Step 3. Swap derivative and integral.*
+
+$$
+\int\frac{\partial f(x\mid\theta)}{\partial\theta}\,dx=\frac{\partial}{\partial\theta}\int f(x\mid\theta)\,dx=\frac{\partial}{\partial\theta}\,1=0 .
+$$
+
+For discrete data, replace the integrals by sums.
+
+::: {.callout-note}
+## Intuition
+$f(x\mid\theta)$ always has total probability $1$. When $\theta$ moves, probability is only moved around, never created or destroyed, so the gains and losses $\partial f/\partial\theta$ cancel. At the true $\theta$, the data pull up as much as they pull down, on average.
+:::
+
+::: {.callout-warning}
+## Regularity conditions are assumptions, not guarantees
+Step 3 swaps $\partial/\partial\theta$ and $\int$. This is valid when the support of $f(x\mid\theta)$ does not depend on $\theta$ and $f$ is smooth in $\theta$. In general (Leibniz's rule),
+
+$$
+\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)}f\,dx=\int_{a(\theta)}^{b(\theta)}\frac{\partial f}{\partial\theta}\,dx+f\big(b(\theta)\mid\theta\big)\,b'(\theta)-f\big(a(\theta)\mid\theta\big)\,a'(\theta),
+$$
+
+and the boundary terms vanish only if the limits do not move with $\theta$.
+
+**Counterexample.** $X_1,\dots,X_n$ i.i.d. $\mathrm{Uniform}(0,\theta)$: $f(x\mid\theta)=\theta^{-n}$ when all $x_i\in[0,\theta]$. Then $\log f=-n\log\theta$ and $g=-n/\theta$ for every dataset, so $\mathbb{E}[g]=-n/\theta\neq0$. The whole CRLB argument breaks: with $n=10$ and $\theta=1$, the "bound" $1/\mathbb{E}[g^2]=\theta^2/n^2=0.01$ is beaten by the unbiased estimator $\frac{n+1}{n}\max_iX_i$, whose variance is $\theta^2/(n(n+2))\approx0.0083$.
+:::
+
+**Normal example.** $X_1,\dots,X_n$ i.i.d. $\mathcal{N}(\mu,\sigma^2)$ with $\sigma^2$ known.
+
+*Step 1.* $\log f(x\mid\mu)=-\frac n2\log(2\pi\sigma^2)-\frac{1}{2\sigma^2}\sum_{i=1}^n(x_i-\mu)^2$.
+
+*Step 2.* The first term contains no $\mu$. For each $i$, $\frac{\partial}{\partial\mu}(x_i-\mu)^2=2(x_i-\mu)(-1)$. Hence
+
+$$
+g(\mu;x)=-\frac{1}{2\sigma^2}\sum_{i=1}^n\big[-2(x_i-\mu)\big]=\frac{1}{\sigma^2}\sum_{i=1}^n(x_i-\mu)=\frac{n}{\sigma^2}\,(\bar x-\mu),
+$$
+
+using $\sum_ix_i=n\bar x$.
+
+*Step 3.* $\mathbb{E}[g]=\frac{n}{\sigma^2}\big(\mathbb{E}[\bar X]-\mu\big)=\frac{n}{\sigma^2}(\mu-\mu)=0$.
+
+## Fisher information {#sec-fisher}
+
+**Motivation.** We want one number that describes how informative an *experiment* is about $\theta$, fixed before any data are seen. The score depends on the data; averaging over datasets removes that dependence, but the plain average is always $0$ (@sec-score-mean), for every regular model, informative or not. So average the **squared** pull instead; squaring removes the sign, and nothing cancels:
+
+$$
+\boxed{I(\theta)=\mathbb{E}\big[g(\theta;X)^2\big]=\mathbb{E}\Big[\Big(\frac{\partial}{\partial\theta}\log f(X\mid\theta)\Big)^2\Big]=\mathrm{Var}\big(g(\theta;X)\big)}
+$$
+
+The last equality holds because $\mathbb{E}[g]=0$. Zero-mean noise is not "weak" because its mean is zero; its strength is its variance. The score is the same.
+
+**Normal example.**
+
+$$
+I(\mu)=\Big(\frac{n}{\sigma^2}\Big)^2\,\mathbb{E}\big[(\bar X-\mu)^2\big]=\frac{n^2}{\sigma^4}\cdot\frac{\sigma^2}{n}=\frac{n}{\sigma^2}.
+$$
+
+The averaging removed the data-dependent part $\lvert\bar x-\mu\rvert$ and kept what describes the experiment: information grows with $n$, shrinks with $\sigma^2$, and does not depend on $\mu$.
+
+| Experiment | $n$ | $\sigma^2$ | $\mathbb{E}[g]$ | $I=n/\sigma^2$ | $1/I$ |
+|---|---|---|---|---|---|
+| A | $10$ | $4$ | $0$ | $2.5$ | $0.4$ |
+| B | $10$ | $1$ | $0$ | $10$ | $0.1$ |
+| C | $40$ | $4$ | $0$ | $10$ | $0.1$ |
+
+$\mathbb{E}[g]$ is $0$ in every row and cannot tell the experiments apart; $I$ ranks them. Four times as many samples is worth the same as a four-times smaller noise variance.
+
+**Binomial example.** $g=\frac{n}{\pi(1-\pi)}\big(\frac Kn-\pi\big)$ and $\mathrm{Var}(K/n)=\pi(1-\pi)/n$, so $I(\pi)=\big(\frac{n}{\pi(1-\pi)}\big)^2\frac{\pi(1-\pi)}{n}=\frac{n}{\pi(1-\pi)}$; for $n=10$, $\pi=0.6$, $I=41.67$.
+
+```{python}
+#| label: fig-score
+#| fig-cap: 'Left: the score $g(\mu;x)=\frac{n}{\sigma^2}(\bar x-\mu)$ as a function of $\mu$ for three datasets ($n=10$, $\sigma^2=4$). Each line crosses zero at its own $\bar x$; at the true value $\mu=0$ (dots) it pulls up for some datasets and down for others. Right: the score at the true $\mu$ over many datasets, for experiments A ($\sigma^2=4$) and B ($\sigma^2=1$), both with $n=10$. Both distributions are centered at $0$; their mean squares, the Fisher information, are $2.5$ and $10$.'
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(0)
+n, mu = 10, 0.0
+fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.0))
+ax = axes[0]
+m = np.linspace(-1.5, 1.5, 100)
+for xb, col in [(-0.8, "tab:blue"), (0.3, "tab:green"), (1.1, "tab:red")]:
+    ax.plot(m, n / 4 * (xb - m), color=col, label=rf"$\bar{{x}}={xb}$")
+    ax.plot([mu], [n / 4 * (xb - mu)], "o", color=col)
+ax.axhline(0, color="0.6", lw=0.8)
+ax.axvline(mu, color="0.6", lw=0.8, ls=":")
+ax.set_xlabel(r"$\mu$")
+ax.set_ylabel(r"score $g(\mu;x)$")
+ax.legend(frameon=False, fontsize=8)
+ax = axes[1]
+for s2, col, lab in [(4.0, "tab:blue", "A"), (1.0, "tab:orange", "B")]:
+    xbar = rng.normal(mu, np.sqrt(s2 / n), 200_000)
+    g = n / s2 * (xbar - mu)
+    ax.hist(g, bins=120, range=(-12, 12), density=True, histtype="step", lw=1.5, color=col,
+            label=rf"{lab}: mean {g.mean():+.2f}, mean square {np.mean(g ** 2):.2f}")
+ax.set_xlabel(r"score at the true $\mu$")
+ax.set_yticks([])
+ax.set_ylim(0, 0.4)
+ax.legend(frameon=False, fontsize=8, loc="upper left")
+for ax in axes:
+    ax.spines[["top", "right"]].set_visible(False)
+plt.tight_layout()
+plt.show()
+```
+
+## The Cramér–Rao bound {#sec-crb}
+
+"CRB" (Cramér–Rao bound) and "CRLB" (Cramér–Rao lower bound) are two names for the same inequality; "lower" only stresses that it is a floor. Under the regularity conditions, for **any unbiased** estimator $\hat\theta$ of $\theta$:
+
+$$
+\boxed{\mathrm{Var}(\hat\theta)\ \ge\ \frac{1}{I(\theta)}}
+$$
+
+::: {.callout-tip}
+## Numbers (the running example as a fixed-$\theta$ problem: $\sigma^2=\sigma_N^2=4$, $n=L=10$, so $1/I=0.4$)
+
+| Estimator | Unbiased? | Variance | Compared with $0.4$ |
+|---|---|---|---|
+| $\bar X$ | yes | $\sigma^2/n=0.4$ | on the floor: efficient |
+| mean of the first 5 samples | yes | $\sigma^2/5=0.8$ | above |
+| $X(0)$ alone | yes | $\sigma^2=4$ | above |
+| $\hat\theta=5$ (ignores the data) | **no** | $0$ | below, which is allowed: the bound covers unbiased estimators only, and this one pays with bias, $\mathrm{MSE}=(5-\theta)^2$ |
+
+For the binomial, $1/I=\pi(1-\pi)/n=0.024=\mathrm{Var}(K/n)$, so $K/n$ is efficient too.
+:::
+
+When $\theta$ is random, an inequality with the same name but a different density and a different average appears; see @sec-bcrb.
+
+## Proof {#sec-crb-proof}
+
+**Tool 1: covariance with a zero-mean variable.** For random variables $U$ and $V$ with means $\mu_U,\mu_V$,
+
+$$
+\begin{aligned}
+\mathrm{Cov}(U,V)&=\mathbb{E}[(U-\mu_U)(V-\mu_V)]\\
+&=\mathbb{E}[UV]-\mu_V\mu_U-\mu_U\mu_V+\mu_U\mu_V\\
+&=\mathbb{E}[UV]-\mu_U\mu_V ,
+\end{aligned}
+$$
+
+where the middle step expands the product and uses linearity ($\mu_U,\mu_V$ are constants). If **either** mean is $0$, the product $\mu_U\mu_V$ is $0$ and $\mathrm{Cov}(U,V)=\mathbb{E}[UV]$. Only one of them needs to vanish.
+
+**Tool 2: $\lvert\rho\rvert\le1$.** The correlation coefficient is $\rho(U,V)=\mathrm{Cov}(U,V)/\sqrt{\mathrm{Var}(U)\mathrm{Var}(V)}$. Cauchy–Schwarz (@sec-cs) applied to the centered variables $U-\mu_U$ and $V-\mu_V$ gives $\mathrm{Cov}(U,V)^2\le\mathrm{Var}(U)\,\mathrm{Var}(V)$, i.e. $\lvert\rho\rvert\le1$, or equivalently
+
+$$
+\mathrm{Var}(U)\ \ge\ \frac{\mathrm{Cov}(U,V)^2}{\mathrm{Var}(V)} .
+$$
+
+In words: the best straight-line prediction of $U$ from $V$ leaves the error $\mathrm{Var}(U)(1-\rho^2)$, which cannot be negative (compare @sec-lmmse-scalar).
+
+*Step 1. Choose $U$ and $V$.* Let $U=W(X)$ be an unbiased estimator, $\mathbb{E}[W]=\theta$, and $V=g(X;\theta)$ the score, $\mathbb{E}[g]=0$. The score has zero mean, so Tool 1 gives $\mathrm{Cov}(W,g)=\mathbb{E}[Wg]$ even though $W$ does not have zero mean, and Tool 2 gives
+
+$$
+\mathrm{Var}(W)\ \ge\ \frac{\big(\mathbb{E}[Wg]\big)^2}{\mathrm{Var}(g)} .
+$$
+
+*Step 2. $\mathbb{E}[Wg]=1$.* Plug in the score, write the average as an integral, use the derivative of a log, and cancel $f$:
+
+$$
+\begin{aligned}
+\mathbb{E}[Wg]&=\int W(x)\,\frac{\partial\log f(x\mid\theta)}{\partial\theta}\,f(x\mid\theta)\,dx\\
+&=\int W(x)\,\frac{1}{f}\frac{\partial f}{\partial\theta}\,f\,dx=\int W(x)\,\frac{\partial f(x\mid\theta)}{\partial\theta}\,dx .
+\end{aligned}
+$$
+
+$W(x)$ does not depend on $\theta$, so it can move inside the derivative, and the derivative can be swapped with the integral (regularity):
+
+$$
+\int W(x)\,\frac{\partial f(x\mid\theta)}{\partial\theta}\,dx=\frac{\partial}{\partial\theta}\int W(x)\,f(x\mid\theta)\,dx=\frac{\partial}{\partial\theta}\,\mathbb{E}[W]=\frac{\partial}{\partial\theta}\,\theta=1 .
+$$
+
+*Step 3. $\mathrm{Var}(g)=I(\theta)$*, because $\mathbb{E}[g]=0$ makes $\mathrm{Var}(g)=\mathbb{E}[g^2]$.
+
+*Step 4. Combine:* $\mathrm{Var}(W)\ge1^2/I(\theta)=1/I(\theta)$. $\blacksquare$
+
+::: {.callout-note}
+## Two consequences of the proof
+**Biased estimators.** If $\mathbb{E}[W]=\theta+b(\theta)$, Step 2 gives $\mathbb{E}[Wg]=\frac{\partial}{\partial\theta}\big(\theta+b(\theta)\big)=1+b'(\theta)$, so $\mathrm{Var}(W)\ge(1+b'(\theta))^2/I(\theta)$. For $\hat\theta=5$, $b(\theta)=5-\theta$ and $b'=-1$, so the floor is $0$: no contradiction with the table above.
+
+**When is the bound attained?** Equality in Cauchy–Schwarz means the centered variables are proportional: $g=c\,(W-\theta)$. Then $1=\mathbb{E}[(W-\theta)g]=c\,\mathrm{Var}(W)$ and $I=\mathrm{Var}(g)=c^2\mathrm{Var}(W)=c$, so
+
+$$
+g(\theta;X)=I(\theta)\,\big(W(X)-\theta\big).
+$$
+
+An efficient estimator exists exactly when the score can be written in this form. Normal: $g=\frac{n}{\sigma^2}(\bar X-\mu)=I(\mu)(\bar X-\mu)$, so $\bar X$ is efficient. Binomial: $g=I(\pi)\big(\frac Kn-\pi\big)$, so $K/n$ is efficient.
+:::
+
+## Alternative expression: curvature {#sec-fisher-curvature}
+
+Under the regularity conditions,
+
+$$
+\boxed{I(\theta)=\mathbb{E}[g^2]=-\,\mathbb{E}\Big[\frac{\partial^2}{\partial\theta^2}\log f(X\mid\theta)\Big]}
+$$
+
+"Curvature" here means the second derivative of the log-likelihood: how fast its slope changes. It is negative at a peak. A sharply peaked log-likelihood means that small changes of $\theta$ spoil the fit a lot, so the data discriminate $\theta$ well. Sometimes the second derivative is easier to average than the squared score.
+
+Notation for the proof: $f=f(x\mid\theta)$, $f'=\partial f/\partial\theta$, $f''=\partial^2f/\partial\theta^2$ (derivatives in $\theta$ with $x$ held fixed), $\ell=\log f$.
+
+*Step 1. Score in terms of $f$.* $g=\dfrac{\partial\ell}{\partial\theta}=\dfrac{f'}{f}$.
+
+*Step 2. Differentiate again.* Write $g=f'\cdot f^{-1}$ and use the product rule:
+
+$$
+\frac{\partial^2\ell}{\partial\theta^2}=f''\cdot f^{-1}+f'\cdot\frac{\partial(f^{-1})}{\partial\theta}.
+$$
+
+*Step 3. Chain rule for $f^{-1}$.* $\dfrac{\partial(f^{-1})}{\partial\theta}=-f^{-2}f'$, so $\dfrac{\partial^2\ell}{\partial\theta^2}=\dfrac{f''}{f}-\dfrac{(f')^2}{f^2}$.
+
+*Step 4. Spot the score.* $\dfrac{(f')^2}{f^2}=\Big(\dfrac{f'}{f}\Big)^2=g^2$. Hence, at every $x$,
+
+$$
+\frac{\partial^2\ell}{\partial\theta^2}=-g^2+\frac{f''}{f}. \tag{$\ast$}
+$$
+
+*Step 5. Average both sides.* $\mathbb{E}\big[\partial^2\ell/\partial\theta^2\big]=-\mathbb{E}[g^2]+\mathbb{E}[f''/f]$.
+
+*Step 6. The extra term as an integral; $f$ cancels.* $\mathbb{E}[f''/f]=\int\frac{f''}{f}\,f\,dx=\int f''\,dx$.
+
+*Step 7. Swap $\partial^2/\partial\theta^2$ and $\int$* (regularity, now for the second derivative): $\int\frac{\partial^2f}{\partial\theta^2}\,dx=\frac{\partial^2}{\partial\theta^2}\int f\,dx=\frac{\partial^2}{\partial\theta^2}\,1=0$.
+
+*Step 8. Combine:* $\mathbb{E}\big[\partial^2\ell/\partial\theta^2\big]=-\mathbb{E}[g^2]$. $\blacksquare$
+
+::: {.callout-note}
+## Another view: differentiate $\mathbb{E}[g]=0$
+$\mathbb{E}[g]=\int g\,f\,dx=0$ holds for **every** $\theta$, so its $\theta$-derivative is $0$ too. Differentiating inside the integral with the product rule, and using $f'=g\,f$ from Step 1:
+
+$$
+0=\int\frac{\partial g}{\partial\theta}\,f\,dx+\int g\,(g\,f)\,dx=\mathbb{E}\Big[\frac{\partial^2\ell}{\partial\theta^2}\Big]+\mathbb{E}[g^2].
+$$
+
+When $\theta$ moves, two things happen: the score curve itself tilts down on average (the curvature term, negative), and the data distribution shifts toward datasets with a positive score, since $f'=g\,f>0$ wherever $g>0$ (the $\mathbb{E}[g^2]$ term, positive). The average score is pinned at $0$, so the two effects must cancel exactly.
+:::
+
+::: {.callout-tip}
+## Numbers (Normal, $n=10$, $\sigma^2=4$, so $n/\sigma^2=2.5$)
+$g=2.5(\bar x-\mu)$, so $g^2=6.25(\bar x-\mu)^2$; and $\partial^2\ell/\partial\mu^2=\partial g/\partial\mu=-2.5$ for every dataset.
+
+| Dataset | $g^2$ | $-\partial^2\ell/\partial\mu^2$ | gap $=f''/f$ |
+|---|---|---|---|
+| $\bar x-\mu=0$ | $0$ | $2.5$ | $-2.5$ |
+| $\bar x-\mu=1$ | $6.25$ | $2.5$ | $+3.75$ |
+| average over datasets | $6.25\cdot\mathrm{Var}(\bar X)=6.25\times0.4=2.5$ | $2.5$ | $0$ |
+
+The two sides of $(\ast)$ differ from dataset to dataset; only their averages agree. For the binomial, $-\mathbb{E}[\ell'']=\frac{\mathbb{E}[K]}{\pi^2}+\frac{n-\mathbb{E}[K]}{(1-\pi)^2}=\frac{n}{\pi}+\frac{n}{1-\pi}=\frac{n}{\pi(1-\pi)}$, the same $I(\pi)$ as before.
+:::
+
+# The Cramér–Rao Bound for Random θ {#sec-bcrb}
+
+## Fixed versus random: which density, which average {#sec-fixed-vs-random}
+
+| | $\theta$ fixed (@sec-crlb) | $\theta$ random (this section) |
+|---|---|---|
+| Score of | the likelihood $f(x\mid\theta)$ | the joint density $p_{X,\theta}(x,\theta)$ |
+| Average over | $X$ only, $\theta$ held fixed | $X$ and $\theta$ jointly |
+| Bounds | $\mathrm{Var}(\hat\theta)$ of **unbiased** estimators | $\mathbb{E}[(\theta-\hat\theta)^2]$ of **any** estimator |
+| Information | $I(\theta)=\mathbb{E}\big[(\partial_\theta\log f(X\mid\theta))^2\big]$, a function of $\theta$ | $I_{\rm B}=\mathbb{E}\big[(\partial_\theta\ln p_{X,\theta}(X,\theta))^2\big]$, a single number |
+
+The calculus is the same; what differs is the density being differentiated and the distribution the average is taken over, so always state which one is meant. No unbiasedness is needed in the random case: there the key number $\mathbb{E}[\theta\psi]=-1$ came from integration by parts using the decay of the prior at $\pm\infty$ (@sec-ww-bcrb), not from $\mathbb{E}[\hat\theta]=\theta$.
+
+## The joint score in the Gaussian example {#sec-bcrb-score}
+
+**Model.** The running example with $\theta\sim\mathcal{N}(m_\theta,\sigma_\theta^2)$, independent of the noise.
+
+*Step 1. One sample, given $\theta$.* $X(\ell)\mid\theta\sim\mathcal{N}(\theta,\sigma_N^2)$: $\ p(x(\ell)\mid\theta)=\frac{1}{\sqrt{2\pi\sigma_N^2}}\exp\big\{-\frac{(x(\ell)-\theta)^2}{2\sigma_N^2}\big\}$.
+
+*Step 2. All samples, given $\theta$.* Given $\theta$ the only randomness left is the i.i.d. noise, so the samples are independent and the densities multiply. $L$ equal constants give the $L$-th power, and a product of exponentials is the exponential of the sum:
+
+$$
+p_{X\mid\theta}(x\mid\theta)=(2\pi\sigma_N^2)^{-L/2}\exp\Big\{-\frac{1}{2\sigma_N^2}\sum_{\ell=0}^{L-1}(x(\ell)-\theta)^2\Big\}.
+$$
+
+*Step 3. Prior.* $p_\theta(\theta)=(2\pi\sigma_\theta^2)^{-1/2}\exp\big\{-\frac{(\theta-m_\theta)^2}{2\sigma_\theta^2}\big\}$.
+
+*Step 4. Log of the joint.* With $p_{X,\theta}=p_{X\mid\theta}\,p_\theta$ and the rules $\ln(ab)=\ln a+\ln b$, $\ln c^k=k\ln c$, $\ln e^u=u$:
+
+$$
+\ln p_{X,\theta}(x,\theta)=-\frac{1}{2\sigma_N^2}\sum_{\ell}(x(\ell)-\theta)^2-\frac{1}{2\sigma_\theta^2}(\theta-m_\theta)^2+\text{const},
+$$
+
+where $\text{const}=-\frac L2\ln(2\pi\sigma_N^2)-\frac12\ln(2\pi\sigma_\theta^2)$ contains neither $x$ nor $\theta$.
+
+*Step 5. Differentiate in $\theta$, with $x$ fixed.*
+
+- The constant: derivative $0$.
+- The data term: for each $\ell$, the chain rule with inner function $x(\ell)-\theta$ (inner derivative $-1$) gives $\frac{d}{d\theta}(x(\ell)-\theta)^2=-2(x(\ell)-\theta)$. Summing and multiplying by the coefficient: $-\frac{1}{2\sigma_N^2}\sum_\ell[-2(x(\ell)-\theta)]=+\frac{1}{\sigma_N^2}\sum_\ell(x(\ell)-\theta)$.
+- The prior term: the inner function $\theta-m_\theta$ has derivative $+1$, so $\frac{d}{d\theta}(\theta-m_\theta)^2=2(\theta-m_\theta)$, and the term contributes $-\frac{\theta-m_\theta}{\sigma_\theta^2}$.
+
+$$
+\boxed{S\triangleq\frac{\partial}{\partial\theta}\ln p_{X,\theta}(x,\theta)=\frac{1}{\sigma_N^2}\sum_{\ell=0}^{L-1}\big(x(\ell)-\theta\big)-\frac{\theta-m_\theta}{\sigma_\theta^2}}
+$$
+
+The two terms have opposite signs because $\theta$ enters the data term with a minus sign (its inner derivative $-1$ cancels the leading minus) and the prior term with a plus sign (the leading minus survives).
+
+::: {.callout-note}
+## Intuition: data pull plus prior pull
+Since $\sum_\ell(x(\ell)-\theta)=L\bar x-L\theta=L(\bar x-\theta)$,
+
+$$
+S=\underbrace{\frac{L}{\sigma_N^2}(\bar x-\theta)}_{\text{data pull}}+\underbrace{\frac{1}{\sigma_\theta^2}(m_\theta-\theta)}_{\text{prior pull}} .
+$$
+
+The first term is exactly the fixed-$\theta$ score of @sec-score-mean (with $n\to L$, $\sigma^2\to\sigma_N^2$) and pulls $\theta$ toward $\bar x$; the second is the only new piece and pulls $\theta$ toward $m_\theta$. Each pull is weighted by one over its variance, so the more certain source pulls harder.
+:::
+
+::: {.callout-tip}
+## Numbers ($\sigma_N^2=4$, $L=10$, $\sigma_\theta^2=1$, $m_\theta=0$, observed $\bar x=1$)
+$S(\theta)=2.5(1-\theta)+(0-\theta)=2.5-3.5\,\theta$, which is zero at $\theta=2.5/3.5=5/7\approx0.714$: the posterior mean $\frac57\bar x$ of @sec-gauss-example. This must happen: for fixed $x$, $p_{X,\theta}(x,\theta)=p_{\theta\mid X}(\theta\mid x)\,p_X(x)$ and $p_X(x)$ contains no $\theta$, so $S=0$ at the peak of the posterior, which for a Gaussian is also its mean.
+:::
+
+## Computing $\mathbb{E}[S^2]$ {#sec-bcrb-es2}
+
+Split $S=S_1-S_2$ with the data part $S_1=\frac{1}{\sigma_N^2}\sum_\ell(X(\ell)-\theta)$ and the prior part $S_2=\frac{\theta-m_\theta}{\sigma_\theta^2}$. Then $S^2=S_1^2+S_2^2-2S_1S_2$, and
+
+$$
+\mathbb{E}[S^2]=\underbrace{\mathbb{E}[S_1^2]}_{\text{(i)}}+\underbrace{\mathbb{E}[S_2^2]}_{\text{(ii)}}-\underbrace{\frac{2}{\sigma_N^2\sigma_\theta^2}\,\mathbb{E}\Big[(\theta-m_\theta)\sum_\ell\big(X(\ell)-\theta\big)\Big]}_{\text{(iii)}} .
+$$
+
+**(i) Data part.** Given $\theta$, $X(\ell)-\theta=N(\ell)$, so $S_1=\frac{1}{\sigma_N^2}\sum_\ell N(\ell)$. The sum has mean $0$ and variance $L\sigma_N^2$ (independent terms: variances add). Hence
+
+$$
+\mathbb{E}[S_1^2]=\frac{1}{\sigma_N^4}\,L\sigma_N^2=\frac{L}{\sigma_N^2}.
+$$
+
+The noise distribution does not depend on $\theta$, so averaging over $\theta$ as well changes nothing.
+
+**(ii) Prior part.** $\mathbb{E}[S_2^2]=\frac{1}{\sigma_\theta^4}\,\mathbb{E}[(\theta-m_\theta)^2]=\frac{\sigma_\theta^2}{\sigma_\theta^4}=\frac{1}{\sigma_\theta^2}$.
+
+**(iii) Cross term.** Replace $X(\ell)-\theta$ by $N(\ell)$, use linearity, then independence:
+
+$$
+\mathbb{E}\Big[(\theta-m_\theta)\sum_\ell N(\ell)\Big]=\sum_\ell\mathbb{E}\big[(\theta-m_\theta)\,N(\ell)\big]=\sum_\ell\mathbb{E}[\theta-m_\theta]\cdot\underbrace{\mathbb{E}[N(\ell)]}_{0}=0 .
+$$
+
+::: {.callout-note}
+## Independence: $\mathbb{E}[UV]=\mathbb{E}[U]\,\mathbb{E}[V]$
+If $U$ and $V$ are independent, their joint density factors as $p_{U,V}(u,v)=p_U(u)\,p_V(v)$. Then
+
+$$
+\begin{aligned}
+\mathbb{E}[UV]&=\iint uv\,p_U(u)\,p_V(v)\,du\,dv=\int v\,p_V(v)\Big[\int u\,p_U(u)\,du\Big]dv\\
+&=\mathbb{E}[U]\int v\,p_V(v)\,dv=\mathbb{E}[U]\,\mathbb{E}[V],
+\end{aligned}
+$$
+
+and the same steps give $\mathbb{E}[q_1(U)q_2(V)]=\mathbb{E}[q_1(U)]\,\mathbb{E}[q_2(V)]$ for any functions. Here $U=\theta-m_\theta$ is a function of $\theta$, hence independent of $V=N(\ell)$, and one zero factor is enough. The converse is false: if $U\in\{-1,0,1\}$ with probability $\tfrac13$ each and $V=U^2$, then $\mathbb{E}[UV]=\mathbb{E}[U^3]=0=\mathbb{E}[U]\,\mathbb{E}[V]$, yet $V$ is completely determined by $U$. Uncorrelated does not mean independent.
+:::
+
+**Result.**
+
+$$
+\boxed{I_{\rm B}=\mathbb{E}[S^2]=\frac{L}{\sigma_N^2}+\frac{1}{\sigma_\theta^2},\qquad
+\mathbb{E}\big[(\theta-\hat\theta)^2\big]\ \ge\ \frac{1}{I_{\rm B}}=\frac{\sigma_N^2\,\sigma_\theta^2}{\sigma_N^2+L\sigma_\theta^2}}
+$$
+
+The curvature route of @sec-fisher-curvature gives the same number: $\partial S/\partial\theta=-(L/\sigma_N^2+1/\sigma_\theta^2)$ is constant, so $-\mathbb{E}[\partial S/\partial\theta]=I_{\rm B}$.
+
+## The bound is attained {#sec-bcrb-attained}
+
+$1/I_{\rm B}=(L/\sigma_N^2+1/\sigma_\theta^2)^{-1}$ is exactly the posterior variance $\sigma^2_{\theta\mid X}$ of @sec-gauss-example, i.e. the MMSE. So the MMSE estimator attains the Bayesian CRB here: in this Gaussian problem the bound is tight, consistent with the Weinstein–Weiss curve being largest as $h\to0$ (@sec-ww-lr).
+
+With the running numbers, $I_{\rm B}=2.5+1=3.5$ and $1/I_{\rm B}=2/7\approx0.2857$, compared with the fixed-$\theta$ CRLB $\sigma_N^2/L=0.4$. The prior contributes $1/\sigma_\theta^2=1$ extra unit of information. The two numbers bound different quantities: a variance for each fixed $\theta$ versus an MSE averaged over $\theta$.
+
+```{python}
+#| label: tbl-mc
+#| tbl-cap: 'Monte Carlo check of the running example ($\sigma_N^2=4$, $L=10$, $\sigma_\theta^2=1$, $m_\theta=0$; $200{,}000$ trials each).'
+#| output: asis
+import numpy as np
+
+rng = np.random.default_rng(1)
+T, L, sN2, st2 = 200_000, 10, 4.0, 1.0
+w = st2 / (st2 + sN2 / L)
+
+th0 = 1.0
+X = th0 + rng.normal(0.0, np.sqrt(sN2), (T, L))
+xb = X.mean(axis=1)
+g = (L / sN2) * (xb - th0)
+
+th = rng.normal(0.0, np.sqrt(st2), T)
+Xr = th[:, None] + rng.normal(0.0, np.sqrt(sN2), (T, L))
+xbr = Xr.mean(axis=1)
+S = (L / sN2) * (xbr - th) - th / st2
+
+rows = [
+    (r"$\theta=1$ fixed", r"$\mathbb{E}[g]$, mean of the score", "0", g.mean()),
+    (r"$\theta=1$ fixed", r"$\mathbb{E}[g^2]$, Fisher information", "2.5", np.mean(g ** 2)),
+    (r"$\theta=1$ fixed", r"$\mathrm{Var}(\bar X)$, compare CRLB $1/I$", "0.4", xb.var()),
+    (r"$\theta=1$ fixed", r"MSE of the biased $\frac57\bar X$", "0.2857", np.mean((w * xb - th0) ** 2)),
+    (r"$\theta$ random", r"MSE of $\bar X$", "0.4", np.mean((xbr - th) ** 2)),
+    (r"$\theta$ random", r"MSE of $\hat\theta_{\rm MMSE}=\frac57\bar X$", "0.2857", np.mean((w * xbr - th) ** 2)),
+    (r"$\theta$ random", r"$\mathbb{E}[S^2]$, Bayesian information", "3.5", np.mean(S ** 2)),
+]
+print("| Setting | Quantity | Theory | Simulation |")
+print("|---|---|---|---|")
+for a, b, c, d in rows:
+    print(f"| {a} | {b} | {c} | {d:.4f} |")
+```
+
+# Summary {#sec-summary}
+
+## The running example in one table
+
+All values for $\sigma_N^2=4$, $L=10$, and, when $\theta$ is random, $\theta\sim\mathcal{N}(0,1)$.
+
+| Quantity | Formula | Value |
+|---|---|---|
+| $\mathrm{Var}(\bar X\mid\theta)$ = MSE of $\bar X$ | $\sigma_N^2/L$ | $0.4$ |
+| CRLB, $\theta$ fixed (@sec-crb) | $1/I=\sigma_N^2/L$ | $0.4$, attained by $\bar X$ |
+| Shrinkage $\alpha\bar X$ with $\alpha=5/7$, at $\theta=1$ (@sec-tradeoff) | $\alpha^2\sigma_N^2/L+(1-\alpha)^2\theta^2$ | $2/7$; beats $\bar X$ only for $\lvert\theta\rvert<1.55$ |
+| MMSE weight on $\bar X$ (@sec-gauss-example) | $\sigma_\theta^2/(\sigma_\theta^2+\sigma_N^2/L)$ | $5/7\approx0.714$ |
+| Posterior variance = MMSE | $(L/\sigma_N^2+1/\sigma_\theta^2)^{-1}$ | $2/7\approx0.2857$ |
+| LMMSE weight per sample; MSE (@sec-lmmse-vector) | $\sigma_\theta^2/(\sigma_N^2+L\sigma_\theta^2)$; $\sigma_\theta^2(1-cL)$ | $1/14$; $2/7$ |
+| Weinstein–Weiss, $s=\frac12$, best $h$ (@sec-ww-lr) | $h\to0$ | $2/7$ |
+| Bayesian CRB (@sec-bcrb) | $1/I_{\rm B}$ | $2/7$, attained by the MMSE estimator |
+
+## Key formulas
+
+- $\mathrm{MSE}=\mathrm{Var}(\hat\theta\mid\theta)+b(\theta)^2$.
+- $\hat\theta_{\rm MMSE}=\mathbb{E}[\theta\mid X]$ and $\mathrm{MMSE}=\mathbb{E}_X[\mathrm{Var}(\theta\mid X)]$.
+- $\hat\theta_{\rm MAP}=\arg\max_\theta\big[\log p_{X\mid\theta}(x\mid\theta)+\log p_\theta(\theta)\big]$.
+- LMMSE: $a=C_{XX}^{-1}C_{X\theta}$, $b=m_\theta-a^T\mu_X$, $\mathrm{MSE}_{\rm LIN}=\mathrm{Var}(\theta)-C_{\theta X}C_{XX}^{-1}C_{X\theta}$; and $\mathrm{MMSE}\le\mathrm{MSE}_{\rm LIN}\le\mathrm{Var}(\theta)$.
+- Weinstein–Weiss: $\mathbb{E}[(\theta-\hat\theta)^2]\ge(\mathbb{E}[\theta\psi])^2/\mathbb{E}[\psi^2]$ for any $\psi$ with $\mathbb{E}[\psi\mid X]=0$.
+- Score $g=\partial_\theta\log f(x\mid\theta)$: $\mathbb{E}[g]=0$, $I(\theta)=\mathbb{E}[g^2]=-\mathbb{E}[\partial_\theta^2\log f]$.
+- CRLB: $\mathrm{Var}(\hat\theta)\ge1/I(\theta)$ for unbiased $\hat\theta$; with bias, $(1+b'(\theta))^2/I(\theta)$; attained iff $g=I(\theta)(\hat\theta-\theta)$.
+- Bayesian CRB: $\mathbb{E}[(\theta-\hat\theta)^2]\ge1/\mathbb{E}[(\partial_\theta\ln p_{X,\theta})^2]$ for any estimator.
+
+## Pitfalls to remember
+
+- The sign of the error is irrelevant inside a square or in a statement "$\dots=0$".
+- Given $\theta$, anything that depends only on $\theta$ ($\theta$, $b(\theta)$, $\mu_{\hat\theta}(\theta)$) is a constant inside $\mathbb{E}[\,\cdot\mid\theta]$.
+- The likelihood is a function of $\theta$ for fixed data; it need not integrate to $1$ over $\theta$.
+- MAP needs no normalization; MAP and MMSE differ when the posterior is skewed or truncated.
+- An orthogonality principle always refers to a class of functions: linear functions for the LMMSE estimator, all functions for the MMSE estimator.
+- In the Weinstein–Weiss numerator it is $\mathbb{E}[\theta\psi]$, not $\mathbb{E}[\psi]$, which is $0$ by construction.
+- For the joint score, $\mathbb{E}[\theta\psi]=-1$; only its square matters.
+- $\mathbb{E}[g]=0$ and $I=-\mathbb{E}[\ell'']$ rely on the regularity conditions; they fail when the support depends on $\theta$.
+- The CRLB covers unbiased estimators; the Bayesian CRB covers all estimators but averages over $\theta$.
+- The CRB is local and can be far too optimistic when large errors are likely.
+- Uncorrelated does not imply independent.
+
+# Practice Problems {#sec-problems}
+
+**Problem 1 (bias, variance, consistency).** In the running example with $\theta$ fixed, let $\hat\theta=\frac{1}{L+1}\sum_\ell X(\ell)$. Find its bias, variance, and MSE. Is it unbiased? Asymptotically unbiased? Consistent? Evaluate the MSE for $\sigma_N^2=4$, $L=10$, $\theta=1$.
+
+::: {.callout-note collapse="true"}
+## Solution
+$\mathbb{E}[\hat\theta\mid\theta]=\frac{L\theta}{L+1}$, so $b(\theta)=-\frac{\theta}{L+1}$: biased. $\mathrm{Var}(\hat\theta\mid\theta)=\frac{L\sigma_N^2}{(L+1)^2}$ (the sum has variance $L\sigma_N^2$; dividing by $L+1$ divides it by $(L+1)^2$). Hence
+
+$$
+\mathrm{MSE}=\frac{L\sigma_N^2+\theta^2}{(L+1)^2}.
+$$
+
+$b\to0$ (asymptotically unbiased) and $\mathrm{MSE}\to0$ (consistent). Numbers: $\mathrm{MSE}=(40+1)/121\approx0.339$, slightly below the $0.4$ of $\bar X$ at $\theta=1$.
+:::
+
+**Problem 2 (posterior, MMSE, MAP from a table).** In the two-valued example of @sec-bayes-terms, suppose $x=0$ is observed. Find the posterior, the MMSE and MAP estimates, and the posterior variance. Then compute the MMSE of the whole problem, $\mathbb{E}_X[\mathrm{Var}(\theta\mid X)]$, and compare it with the prior variance.
+
+::: {.callout-note collapse="true"}
+## Solution
+The $x=0$ column of the joint is $(0.30,0.05)$ with sum $0.35$, so $P(\theta=0\mid X=0)=6/7$ and $P(\theta=1\mid X=0)=1/7$. MMSE estimate $=1/7\approx0.143$; MAP estimate $=0$. A two-valued $\{0,1\}$ variable with $P(1)=p$ has variance $p(1-p)$, so the posterior variance is $\frac17\cdot\frac67=6/49\approx0.122$.
+
+For $x=1$ the posterior is $(\frac12,\frac12)$ with variance $\frac14$; for $x=2$ it is $6/49$ again. Hence
+
+$$
+\mathbb{E}_X[\mathrm{Var}(\theta\mid X)]=0.35\cdot\tfrac{6}{49}+0.30\cdot\tfrac14+0.35\cdot\tfrac{6}{49}\approx0.0857+0.075=0.161,
+$$
+
+compared with the prior variance $0.25$, the MSE of the best constant guess $\frac12$.
+:::
+
+**Problem 3 (MAP with a one-sided prior).** In the running example let $\theta\ge0$ have the exponential prior $p_\theta(\theta)=\lambda e^{-\lambda\theta}$, $\theta\ge0$. Find $\hat\theta_{\rm MAP}$ and evaluate it for $\lambda=1$, $\sigma_N^2/L=0.4$, and $\bar x=1$ or $\bar x=0.3$.
+
+::: {.callout-note collapse="true"}
+## Solution
+Using the sum-of-squares identity of @sec-map-uniform, for $\theta\ge0$
+
+$$
+\log p_{\theta\mid X}(\theta\mid x)=-\frac{L}{2\sigma_N^2}(\theta-\bar x)^2-\lambda\theta+\text{const}.
+$$
+
+Setting the derivative $-\frac{L}{\sigma_N^2}(\theta-\bar x)-\lambda$ to zero gives $\theta=\bar x-\lambda\sigma_N^2/L$. The log-posterior is a downward parabola, so if this value is negative, the maximum over $\theta\ge0$ is at the boundary $0$:
+
+$$
+\hat\theta_{\rm MAP}=\max\Big\{\bar x-\frac{\lambda\sigma_N^2}{L},\ 0\Big\}.
+$$
+
+The prior pulls the data's favorite value $\bar x$ toward $0$ by $\lambda\sigma_N^2/L$, then the support clips. Numbers: $\bar x=1$ gives $0.6$; $\bar x=0.3$ gives $0$.
+:::
+
+**Problem 4 (LMMSE with one observation).** $\theta$ has mean $1$ and variance $2$; $X=\theta+N$ with $N$ zero-mean, variance $1$, uncorrelated with $\theta$. Find the LMMSE estimator and its MSE, and check the MSE with $\rho$.
+
+::: {.callout-note collapse="true"}
+## Solution
+$\mu_X=1$, $\mathrm{Var}(X)=2+1=3$, $\mathrm{Cov}(X,\theta)=\mathrm{Var}(\theta)=2$. So $a=2/3$ and $b=m_\theta-a\mu_X=1-\frac23=\frac13$:
+
+$$
+\hat\theta_{\rm LIN}=\tfrac23X+\tfrac13,\qquad \mathrm{MSE}_{\rm LIN}=2-\frac{2^2}{3}=\frac23 .
+$$
+
+Check: $\rho^2=\frac{2^2}{3\cdot2}=\frac23$, so $\mathrm{Var}(\theta)(1-\rho^2)=2\cdot\frac13=\frac23$. Only means, variances, and the covariance were needed.
+:::
+
+**Problem 5 (score, Fisher information, CRLB).** $X_1,\dots,X_n$ are i.i.d. with $f(x\mid\lambda)=\lambda e^{-\lambda x}$, $x\ge0$, and $\lambda>0$ fixed. (a) Find the score and check $\mathbb{E}[g]=0$. (b) Find $I(\lambda)$ in both ways. (c) State the CRLB. (d) Can an unbiased estimator attain it?
+
+::: {.callout-note collapse="true"}
+## Solution
+The support $[0,\infty)$ does not depend on $\lambda$, so the regularity conditions are plausible.
+
+(a) $\log f=n\log\lambda-\lambda\sum_ix_i$, so $g=\frac n\lambda-\sum_ix_i$. With $\mathbb{E}[X_i]=1/\lambda$, $\mathbb{E}[g]=\frac n\lambda-\frac n\lambda=0$.
+
+(b) $\mathbb{E}[g^2]=\mathrm{Var}(g)=\mathrm{Var}\big(\sum_iX_i\big)=n/\lambda^2$, using $\mathrm{Var}(X_i)=1/\lambda^2$. Curvature: $\partial^2_\lambda\log f=-n/\lambda^2$, so $-\mathbb{E}[\partial^2_\lambda\log f]=n/\lambda^2$. Both give $I(\lambda)=n/\lambda^2$.
+
+(c) $\mathrm{Var}(\hat\lambda)\ge\lambda^2/n$ for every unbiased $\hat\lambda$.
+
+(d) Equality would need $g=I(\lambda)(W-\lambda)$, i.e. $W=\lambda+\frac{\lambda^2}{n}\big(\frac n\lambda-\sum_iX_i\big)=2\lambda-\frac{\lambda^2}{n}\sum_iX_i$. This depends on the unknown $\lambda$, so it is not an estimator: no unbiased estimator of $\lambda$ attains the bound.
+:::
+
+**Problem 6 (Bayesian CRB).** In the running example take $L=4$, $\sigma_N^2=1$, and $\theta\sim\mathcal{N}(0,1)$. Compute the Bayesian CRB, the MMSE estimator and its MSE, and compare with the fixed-$\theta$ CRLB.
+
+::: {.callout-note collapse="true"}
+## Solution
+$I_{\rm B}=L/\sigma_N^2+1/\sigma_\theta^2=4+1=5$, so the Bayesian CRB is $0.2$. The MMSE estimator puts the weight $\sigma_\theta^2/(\sigma_\theta^2+\sigma_N^2/L)=1/1.25=0.8$ on $\bar X$: $\hat\theta_{\rm MMSE}=0.8\,\bar X$, with MSE equal to the posterior variance $1/5=0.2$, so the bound is attained. The fixed-$\theta$ CRLB is $\sigma_N^2/L=0.25$, larger because no prior information is used.
+:::
