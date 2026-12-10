@@ -1,0 +1,1284 @@
+---
+title: "Parameter Estimation III: Linear MMSE and Maximum Likelihood for Signals in Noise"
+number: 11
+aliases:
+  - "/study/random-signal-theory/parameter-estimation-3.html"
+subtitle: "Random Signal Theory — The Orthogonality Principle for a Known Waveform, Second-Order Statistics of the Signal-in-Noise Model, the Linear MMSE Amplitude Estimator, White Noise, the Gaussian Score and Fisher Information Matrix, the Bias-Aware Cramér–Rao Bound, the Efficiency Condition, and ML versus Linear MMSE"
+date: "2026-12-10"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: true
+    theme: cosmo
+execute:
+  echo: false
+---
+
+A known waveform arrives buried in additive noise, and only its amplitude is unknown. This note solves that problem twice. First the amplitude is treated as a random variable of which only the mean and the variance are known; the best *linear* estimator then follows from the orthogonality principle. Then the amplitude is treated as an unknown constant; the maximum likelihood (ML) estimator follows from the Gaussian likelihood, and the Fisher information, the bias-aware Cramér–Rao bound (CRB) and the efficiency condition tell how good it is. The two answers turn out to be the same statistic up to one scalar factor, and the last part explains exactly what that factor buys. Every result is derived step by step, every symbol is defined before it is used, and one running example carries the same numbers through all sections.
+
+# Roadmap and Notation {#sec-roadmap}
+
+## One model, two viewpoints {#sec-two-views}
+
+A known waveform $\mathbf s$ is received with an unknown amplitude $\theta$ in additive noise $\mathbf N$:
+
+$$
+\mathbf X=\theta\,\mathbf s+\mathbf N .
+$$
+
+The waveform and the noise covariance are known; only $\theta$ is not. There are two ways to think about $\theta$, and each leads to its own estimator.
+
+| | Linear MMSE (@sec-lmmse) | Maximum likelihood (@sec-ml) |
+|---|---|---|
+| What $\theta$ is | random, with mean $0$ and variance $\sigma_\theta^2$ | an unknown constant |
+| What must be known | second moments of $\theta$ and $\mathbf N$ | the noise density (Gaussian here) |
+| Main tool | orthogonality principle | score and Fisher information |
+| Estimator | $\hat\theta_{\rm LIN}=g\,\hat\theta_{\rm ML}$ | $\hat\theta_{\rm ML}=\mathbf s^\top\mathbf K_N^{-1}\mathbf X/\mathcal I$ |
+| Error | MSE $1/(1/\sigma_\theta^2+\mathcal I)$, averaged over $\theta$ | variance $1/\mathcal I$ for every $\theta$ (the CRB) |
+
+: The two estimators of the amplitude at a glance. {#tbl-views}
+
+Here $\mathcal I=\mathbf s^\top\mathbf K_N^{-1}\mathbf s$ is the Fisher information of the amplitude, and $g=\mathcal I/(\mathcal I+1/\sigma_\theta^2)$ lies strictly between $0$ and $1$.
+
+The table already contains the main message. Both estimators compute the same statistic, the correlation $\mathbf s^\top\mathbf K_N^{-1}\mathbf X$ of the data with the template $\mathbf K_N^{-1}\mathbf s$. They differ only in the scalar in front. ML scales it so that the estimate is unbiased for every $\theta$; linear MMSE shrinks it by $g$ toward the prior mean $0$, accepting some bias in exchange for less variance. The rest of the note derives every entry of @tbl-views.
+
+## Notation {#sec-notation}
+
+| Symbol | Meaning |
+|---|---|
+| $L$ | number of samples |
+| $\ell,\,k\in\{0,\dots,L-1\}$ | sample indices |
+| $\mathbf X=[X(0),\dots,X(L-1)]^\top$ | observation vector; $\mathbf x$ is an observed value of it |
+| $\mathbf s=[s(0),\dots,s(L-1)]^\top$ | known, deterministic waveform |
+| $\mathcal E=\mathbf s^\top\mathbf s$ | energy of the waveform (a scalar) |
+| $\theta$ | unknown amplitude |
+| $\sigma_\theta^2$ | variance of $\theta$ when it is random (its mean is $0$) |
+| $\mathbf N$ | zero-mean noise vector |
+| $\mathbf K_N=\mathbb E[\mathbf N\mathbf N^\top]$ | noise covariance, positive definite, with entries $K_N(k,\ell)=\mathbb E[N(k)N(\ell)]$ |
+| $\sigma_N^2$ | noise variance per sample when $\mathbf K_N=\sigma_N^2\mathbf I$ (white noise) |
+| $\mathbf I$ | identity matrix |
+| $\mathcal I=\mathbf s^\top\mathbf K_N^{-1}\mathbf s$ | Fisher information of the amplitude |
+| $\mathbf h$ | weights of a linear estimator $\hat\theta=\mathbf h^\top\mathbf X$ |
+| $g$ | shrinkage factor, $0<g<1$ |
+| $\varepsilon=\hat\theta-\theta$ | estimation error |
+| $\boldsymbol\theta\in\mathbb R^P$ | parameter vector of the general ML model ($P$ parameters) |
+| $\mathbf s(\boldsymbol\theta)$ | noise-free signal as a function of the parameters |
+| $\mathbf J=\partial\mathbf s/\partial\boldsymbol\theta^\top$ | $L\times P$ signal Jacobian, entry $(\ell,i)$ equal to $\partial s(\ell,\boldsymbol\theta)/\partial\theta_i$ |
+| $\mathbf u=\nabla_{\boldsymbol\theta}\ln p(\mathbf X;\boldsymbol\theta)$ | score |
+| $\mathbf F$ | Fisher information matrix |
+| $\mathbf b(\boldsymbol\theta)=\mathbb E[\hat{\boldsymbol\theta}]-\boldsymbol\theta$ | bias |
+| $\mathbf G=\partial\,\mathbb E[\hat{\boldsymbol\theta}]/\partial\boldsymbol\theta^\top$ | mean Jacobian, $G_{ij}=\delta_{ij}+\partial b_i/\partial\theta_j$ |
+| $\delta_{k\ell}$ | Kronecker delta: $1$ if $k=\ell$, $0$ otherwise |
+
+: Notation. {#tbl-notation}
+
+Three conventions avoid clashes. The energy is written $\mathcal E$ so that it is not confused with the expectation $\mathbb E[\cdot]$. The Fisher information of the amplitude is written $\mathcal I$ so that it is not confused with the identity matrix $\mathbf I$. The same letter is used for the fixed waveform $\mathbf s$ of the amplitude model and for the signal function $\mathbf s(\boldsymbol\theta)$ of the general model; the two are linked by $\mathbf s(\theta)=\theta\,\mathbf s$.
+
+## Running example {#sec-running}
+
+Estimate a constant (DC) level in white noise from $L=10$ samples:
+
+$$
+X(\ell)=\theta+N(\ell),\qquad \ell=0,\dots,9 .
+$$
+
+So $\mathbf s=\mathbf 1$ (the all-ones vector), with energy $\mathcal E=\mathbf 1^\top\mathbf 1=10$. The noise is white with $\sigma_N^2=4$, and when $\theta$ is treated as random its variance is $\sigma_\theta^2=1$. Then $\mathcal I=\mathcal E/\sigma_N^2=2.5$ (derived in @sec-white-weights), and three numbers will keep reappearing: $0.4$ (the CRB), $5/7$ (the shrinkage factor) and $2/7$ (the linear MMSE).
+
+# Linear MMSE Estimation {#sec-lmmse}
+
+## Why a linear estimator {#sec-why-linear}
+
+The estimator with the smallest mean-squared error (MSE) is the posterior mean $\mathbb E[\theta\mid\mathbf X]$, but computing it requires the full prior density of $\theta$. In practice one can often justify a mean and a variance for $\theta$, a typical size for the amplitude, but not a whole density. The way out is to restrict the estimator to a weighted sum of the samples,
+
+$$
+\hat\theta=\mathbf h^\top\mathbf X=\sum_{\ell=0}^{L-1}h(\ell)\,X(\ell),
+$$
+
+with a deterministic weight vector $\mathbf h$, and to choose $\mathbf h$ to minimize $\mathbb E[(\hat\theta-\theta)^2]$. The expectation is over both $\theta$ and $\mathbf N$.
+
+Expanding the square shows why only second moments are needed. Since $(\mathbf h^\top\mathbf X)^2=\mathbf h^\top\mathbf X\mathbf X^\top\mathbf h$ and $\mathbf h$ is not random,
+
+$$
+\mathbb E\big[(\mathbf h^\top\mathbf X-\theta)^2\big]
+=\mathbf h^\top\,\mathbb E[\mathbf X\mathbf X^\top]\,\mathbf h-2\,\mathbf h^\top\mathbb E[\theta\mathbf X]+\mathbb E[\theta^2].
+$$ {#eq-lin-mse}
+
+Only $\mathbb E[\mathbf X\mathbf X^\top]$, $\mathbb E[\theta\mathbf X]$ and $\mathbb E[\theta^2]$ appear, so any two models with the same second moments have the same best linear estimator. The resulting **linear MMSE (LMMSE)** estimator is still Bayesian, because $\theta$ is random, but it uses only the first two moments of $\theta$, not its density. It works best when $\theta$ enters the data linearly, as in the model below.
+
+## The amplitude model {#sec-model}
+
+$$
+X(\ell)=\theta\,s(\ell)+N(\ell),\qquad \ell=0,\dots,L-1,
+$$ {#eq-model}
+
+or, in vector form, $\mathbf X=\theta\,\mathbf s+\mathbf N$. The assumptions are:
+
+- **Waveform.** $\mathbf s$ is known and deterministic, so it behaves as a constant inside every expectation.
+- **Amplitude.** $\mathbb E[\theta]=0$ and $\operatorname{Var}(\theta)=\sigma_\theta^2$.
+- **Noise.** $\mathbb E[\mathbf N]=\mathbf 0$ and $\mathbb E[\mathbf N\mathbf N^\top]=\mathbf K_N$, positive definite.
+- **Independence.** $\theta$ and $\mathbf N$ are independent. The LMMSE derivation uses only the weaker consequence $\mathbb E[\theta N(\ell)]=0$; full independence is needed only when we condition on $\theta$ in @sec-white-bias.
+
+It is common to normalize the waveform to unit energy, $\mathcal E=\mathbf s^\top\mathbf s=\sum_\ell s^2(\ell)=1$. This costs nothing: the data depend only on the product $\theta\mathbf s$, so any energy can be moved from $\mathbf s$ into $\theta$. We keep $\mathcal E$ visible, because it shows where each factor in the white-noise formulas comes from.
+
+## The orthogonality principle {#sec-orth}
+
+The MSE @eq-lin-mse is a quadratic function of the $L$ weights. Differentiate it with respect to one weight $h(k)$, moving the derivative inside the expectation:
+
+$$
+\frac{\partial}{\partial h(k)}\,\mathbb E\Big[\Big(\sum_{\ell}h(\ell)X(\ell)-\theta\Big)^2\Big]
+=2\,\mathbb E\Big[\Big(\sum_{\ell}h(\ell)X(\ell)-\theta\Big)X(k)\Big].
+$$
+
+Setting this to zero for every $k$ gives the **orthogonality principle**: at the optimum, the error $\hat\theta_{\rm LIN}-\theta$ is uncorrelated with every sample, and therefore with every linear combination of the samples,
+
+$$
+\mathbb E\big[(\hat\theta_{\rm LIN}-\theta)\,X(k)\big]=0,\qquad k=0,\dots,L-1 .
+$$ {#eq-orth}
+
+The Hessian of @eq-lin-mse is $2\,\mathbb E[\mathbf X\mathbf X^\top]$, which is positive definite here (see @eq-KX), so the quadratic is strictly convex and these conditions pick out its unique minimum. Moving the expectation inside the sum (the $h(\ell)$ are constants) turns @eq-orth into the **normal equations**
+
+$$
+\sum_{\ell=0}^{L-1}h_{\rm LIN}(\ell)\,\mathbb E[X(\ell)X(k)]=\mathbb E[\theta X(k)],\qquad k=0,\dots,L-1 .
+$$ {#eq-normal}
+
+To use them we need two kinds of moments: the correlation between two samples, and the correlation between the amplitude and one sample.
+
+::: {.callout-note}
+## Intuition: nothing linear is left to exploit
+If the error were still correlated with some sample, adding a small multiple of that sample to the estimate would predict part of the error and remove it, lowering the MSE. At the optimum no such correction exists: whatever error remains is invisible to every linear function of the data.
+:::
+
+## Second-order statistics of the model {#sec-moments}
+
+Three facts follow directly from the assumptions. Each uses the identity $\mathbb E[UV]=\operatorname{Cov}(U,V)+\mathbb E[U]\,\mathbb E[V]$.
+
+- **(F1)** $\mathbb E[\theta^2]=\operatorname{Var}(\theta)+(\mathbb E[\theta])^2=\sigma_\theta^2$, because $\theta$ has zero mean.
+- **(F2)** $\mathbb E[\theta N(k)]=0$ for every $k$: the covariance is zero because $\theta$ and $\mathbf N$ are independent, and both means are zero.
+- **(F3)** $\mathbb E[N(\ell)N(k)]=\operatorname{Cov}\big(N(\ell),N(k)\big)=K_N(\ell,k)$, because the noise has zero mean. Since $N(\ell)N(k)=N(k)N(\ell)$, also $K_N(\ell,k)=K_N(k,\ell)$.
+
+**Correlation between two samples.** Substitute the model and expand the product into four terms:
+
+$$
+\begin{aligned}
+X(\ell)X(k)&=\big(\theta s(\ell)+N(\ell)\big)\big(\theta s(k)+N(k)\big)\\
+&=\theta^2 s(\ell)s(k)+\theta\,s(\ell)N(k)+\theta\,s(k)N(\ell)+N(\ell)N(k).
+\end{aligned}
+$$
+
+Take expectations term by term. The numbers $s(\ell)$ and $s(k)$ are constants and come out:
+
+$$
+\begin{aligned}
+\mathbb E[X(\ell)X(k)]
+&=s(\ell)s(k)\underbrace{\mathbb E[\theta^2]}_{\sigma_\theta^2\ \text{(F1)}}
++s(\ell)\underbrace{\mathbb E[\theta N(k)]}_{0\ \text{(F2)}}\\
+&\quad+s(k)\underbrace{\mathbb E[\theta N(\ell)]}_{0\ \text{(F2)}}
++\underbrace{\mathbb E[N(\ell)N(k)]}_{K_N(k,\ell)\ \text{(F3)}},
+\end{aligned}
+$$
+
+so
+
+$$
+\mathbb E[X(\ell)X(k)]=\sigma_\theta^2\,s(\ell)s(k)+K_N(k,\ell).
+$$ {#eq-Rxx}
+
+**Correlation with the amplitude.** The same steps, with only two terms:
+
+$$
+\begin{aligned}
+\mathbb E[\theta X(k)]&=\mathbb E\big[\theta^2 s(k)+\theta N(k)\big]\\
+&=s(k)\,\mathbb E[\theta^2]+\mathbb E[\theta N(k)]=\sigma_\theta^2\,s(k).
+\end{aligned}
+$$ {#eq-rthx}
+
+In matrix form, with $\mathbf K_X\equiv\mathbb E[\mathbf X\mathbf X^\top]$,
+
+$$
+\mathbf K_X=\sigma_\theta^2\,\mathbf s\mathbf s^\top+\mathbf K_N,\qquad \mathbb E[\theta\mathbf X]=\sigma_\theta^2\,\mathbf s .
+$$ {#eq-KX}
+
+$\mathbf K_X$ is positive definite, because $\mathbf K_N$ is and $\sigma_\theta^2\mathbf s\mathbf s^\top$ only adds a nonnegative term: $\mathbf v^\top\mathbf K_X\mathbf v=\sigma_\theta^2(\mathbf s^\top\mathbf v)^2+\mathbf v^\top\mathbf K_N\mathbf v>0$ for every $\mathbf v\ne\mathbf 0$.
+
+::: {.callout-note}
+## Intuition: signal correlation plus noise correlation
+Each sample is a signal part $\theta s(\ell)$ plus a noise part $N(\ell)$. Multiplying two samples gives a signal×signal product, two signal×noise products and a noise×noise product. The mixed products average to zero because the amplitude and the noise are unrelated, so the correlation of the data is just the correlation of the signal parts plus the correlation of the noise parts.
+
+The signal part is special: the *same* random number $\theta$ sits in every sample, so the signal parts of any two samples move together exactly. Their correlation $\sigma_\theta^2 s(\ell)s(k)$ does not fade as the samples get farther apart, and the matrix $\sigma_\theta^2\mathbf s\mathbf s^\top$ has rank one because all of the signal's randomness is in one scalar.
+
+$\mathbb E[\theta X(k)]$ measures how much of $\theta$ sample $k$ carries. Only the signal part of $X(k)$ correlates with $\theta$; a sample with $s(k)=0$ is pure noise and tells nothing, linearly, about $\theta$.
+:::
+
+## Solving for the weights {#sec-weights}
+
+*Step 1. Substitute the moments.* Put @eq-Rxx and @eq-rthx into the normal equations @eq-normal:
+
+$$
+\sum_{\ell}h_{\rm LIN}(\ell)\big[\sigma_\theta^2 s(\ell)s(k)+K_N(k,\ell)\big]=\sigma_\theta^2\,s(k).
+$$
+
+*Step 2. Split the sum.* The factor $s(k)$ does not depend on the summation index $\ell$, so it comes out of the first sum:
+
+$$
+\sigma_\theta^2\,s(k)\sum_{\ell}h_{\rm LIN}(\ell)s(\ell)+\sum_{\ell}h_{\rm LIN}(\ell)K_N(k,\ell)=\sigma_\theta^2\,s(k).
+$$
+
+*Step 3. Rearrange.* Move the first term to the right-hand side; this holds for every $k$:
+
+$$
+\sum_{\ell}h_{\rm LIN}(\ell)K_N(k,\ell)=\sigma_\theta^2\,s(k)\Big[1-\sum_\ell h_{\rm LIN}(\ell)s(\ell)\Big].
+$$
+
+*Step 4. Stack over $k$.* The left side is the $k$-th entry of $\mathbf K_N\mathbf h_{\rm LIN}$, and $\sum_\ell h_{\rm LIN}(\ell)s(\ell)=\mathbf s^\top\mathbf h_{\rm LIN}$:
+
+$$
+\mathbf K_N\mathbf h_{\rm LIN}=\sigma_\theta^2\big(1-\mathbf s^\top\mathbf h_{\rm LIN}\big)\,\mathbf s .
+$$ {#eq-implicit}
+
+This equation is implicit: $\mathbf h_{\rm LIN}$ appears on both sides.
+
+*Step 5. The shape of $\mathbf h_{\rm LIN}$ is forced.* The factor $\alpha\equiv\sigma_\theta^2\big(1-\mathbf s^\top\mathbf h_{\rm LIN}\big)$ is a scalar, so @eq-implicit reads $\mathbf K_N\mathbf h_{\rm LIN}=\alpha\,\mathbf s$. Multiplying by $\mathbf K_N^{-1}$,
+
+$$
+\mathbf h_{\rm LIN}=\alpha\,\mathbf K_N^{-1}\mathbf s .
+$$
+
+No assumption is involved: every solution has this shape, and only the scalar $\alpha$ is still unknown.
+
+*Step 6. Find the scalar.* Substitute $\mathbf h_{\rm LIN}=\alpha\,\mathbf K_N^{-1}\mathbf s$ into the definition of $\alpha$, writing $\mathcal I=\mathbf s^\top\mathbf K_N^{-1}\mathbf s$:
+
+$$
+\alpha=\sigma_\theta^2\big(1-\alpha\,\mathcal I\big)
+\;\Longrightarrow\;
+\alpha\,\big(1+\sigma_\theta^2\mathcal I\big)=\sigma_\theta^2
+\;\Longrightarrow\;
+\alpha=\frac{\sigma_\theta^2}{1+\sigma_\theta^2\mathcal I}.
+$$
+
+Therefore
+
+$$
+\begin{aligned}
+\mathbf h_{\rm LIN}&=\frac{\sigma_\theta^2}{1+\sigma_\theta^2\,\mathbf s^\top\mathbf K_N^{-1}\mathbf s}\,\mathbf K_N^{-1}\mathbf s,\\
+\hat\theta_{\rm LIN}&=\mathbf h_{\rm LIN}^\top\mathbf X=\frac{\sigma_\theta^2\,\mathbf s^\top\mathbf K_N^{-1}\mathbf X}{1+\sigma_\theta^2\,\mathcal I}.
+\end{aligned}
+$$ {#eq-hlin}
+
+The second form uses $(\mathbf K_N^{-1})^\top=\mathbf K_N^{-1}$, so $(\mathbf K_N^{-1}\mathbf s)^\top\mathbf X=\mathbf s^\top\mathbf K_N^{-1}\mathbf X$.
+
+::: {.callout-note}
+## Intuition: a template and a gain
+$\mathbf K_N^{-1}\mathbf s$ is a *template* that says how to combine the samples, and $\sigma_\theta^2/(1+\sigma_\theta^2\mathcal I)$ is a *gain* that sets the overall scale. The template depends only on the waveform and the noise; the prior enters only through the gain. The same result follows from $\mathbf h_{\rm LIN}=\mathbf K_X^{-1}\,\mathbb E[\theta\mathbf X]$ and the matrix inversion lemma, but the scalar argument of Step 5 avoids inverting $\mathbf K_X$ altogether.
+:::
+
+## The minimum MSE {#sec-lmmse-mse}
+
+*Step 1. Expand.* With $\varepsilon=\hat\theta_{\rm LIN}-\theta$,
+
+$$
+\mathbb E[\varepsilon^2]=\mathbb E[\hat\theta_{\rm LIN}^2]-2\,\mathbb E[\theta\hat\theta_{\rm LIN}]+\mathbb E[\theta^2].
+$$
+
+*Step 2. Use orthogonality once more.* $\hat\theta_{\rm LIN}=\sum_k h_{\rm LIN}(k)X(k)$ is a linear combination of samples, so by @eq-orth
+
+$$
+\mathbb E\big[(\hat\theta_{\rm LIN}-\theta)\,\hat\theta_{\rm LIN}\big]=\sum_k h_{\rm LIN}(k)\,\mathbb E\big[(\hat\theta_{\rm LIN}-\theta)X(k)\big]=0,
+$$
+
+that is, $\mathbb E[\hat\theta_{\rm LIN}^2]=\mathbb E[\theta\hat\theta_{\rm LIN}]$.
+
+*Step 3. Simplify.* Substitute into Step 1 and use (F1):
+
+$$
+\mathbb E[\varepsilon^2]=\sigma_\theta^2-\mathbb E[\theta\hat\theta_{\rm LIN}].
+$$
+
+*Step 4. The cross term.* By @eq-rthx,
+
+$$
+\mathbb E[\theta\hat\theta_{\rm LIN}]=\sum_\ell h_{\rm LIN}(\ell)\,\mathbb E[\theta X(\ell)]=\sigma_\theta^2\sum_\ell h_{\rm LIN}(\ell)s(\ell)=\sigma_\theta^2\,\mathbf s^\top\mathbf h_{\rm LIN},
+$$
+
+so
+
+$$
+\mathbb E[\varepsilon^2]=\sigma_\theta^2\big(1-\mathbf s^\top\mathbf h_{\rm LIN}\big).
+$$
+
+The error is the prior variance times the fraction $1-\mathbf s^\top\mathbf h_{\rm LIN}$ of it that the data fail to remove.
+
+*Step 5. Insert the weights.* From @eq-hlin, $\mathbf s^\top\mathbf h_{\rm LIN}=\sigma_\theta^2\mathcal I/(1+\sigma_\theta^2\mathcal I)$, so $1-\mathbf s^\top\mathbf h_{\rm LIN}=1/(1+\sigma_\theta^2\mathcal I)$ and
+
+$$
+\mathbb E[\varepsilon^2]_{\min}=\frac{\sigma_\theta^2}{1+\sigma_\theta^2\,\mathbf s^\top\mathbf K_N^{-1}\mathbf s}.
+$$ {#eq-lmmse-mse}
+
+Taking reciprocals gives a form that is easier to remember:
+
+$$
+\frac{1}{\mathbb E[\varepsilon^2]_{\min}}=\frac{1}{\sigma_\theta^2}+\mathcal I .
+$$ {#eq-precision}
+
+::: {.callout-note}
+## Intuition: precisions add
+The reciprocal of a variance is a *precision*. @eq-precision says that the precision after seeing the data is the precision of the prior, $1/\sigma_\theta^2$, plus the information in the data, $\mathcal I$. With no data ($\mathcal I=0$) the best guess is the prior mean and the MSE is $\sigma_\theta^2$; as $\mathcal I$ grows, the MSE goes to zero. When $\theta$ and $\mathbf N$ are jointly Gaussian, the posterior mean is itself linear in $\mathbf X$, so the LMMSE estimator is the MMSE estimator, @eq-lmmse-mse is the posterior variance, and it equals the Cramér–Rao bound for a random parameter, $1/(\text{prior information}+\text{data information})$.
+:::
+
+**What $\mathcal I$ measures.** $\mathcal I=\mathbf s^\top\mathbf K_N^{-1}\mathbf s$ is the Fisher information of the amplitude (@sec-ml-amp). It is not a signal-to-noise ratio: if $\theta$ and $\mathbf X$ are in volts and $\mathbf s$ is dimensionless, then $\mathbf K_N$ is in volts$^2$ and $\mathcal I$ is in $1/\text{volts}^2$. It is the SNR that an amplitude with $\theta^2=1$ would produce. The dimensionless SNR is
+
+$$
+\gamma=\sigma_\theta^2\,\mathcal I,
+\qquad\text{and then}\qquad
+\frac{\mathbb E[\varepsilon^2]_{\min}}{\sigma_\theta^2}=\frac{1}{1+\gamma}.
+$$ {#eq-snr}
+
+The normalized error falls from $1$ to $0$ as the SNR grows (@fig-mse-noise).
+
+# White Noise {#sec-white}
+
+## What "white" means {#sec-white-meaning}
+
+The noise is **white** when its covariance matrix is a multiple of the identity:
+
+$$
+\mathbf K_N=\sigma_N^2\,\mathbf I ,
+$$ {#eq-white}
+
+that is, $K_N(k,\ell)=\mathbb E[N(k)N(\ell)]=\sigma_N^2\,\delta_{k\ell}$. For $L=3$, entry by entry,
+
+$$
+\begin{bmatrix}\mathbb E[N(0)^2]&\mathbb E[N(0)N(1)]&\mathbb E[N(0)N(2)]\\ \mathbb E[N(1)N(0)]&\mathbb E[N(1)^2]&\mathbb E[N(1)N(2)]\\ \mathbb E[N(2)N(0)]&\mathbb E[N(2)N(1)]&\mathbb E[N(2)^2]\end{bmatrix}
+=\begin{bmatrix}\sigma_N^2&0&0\\0&\sigma_N^2&0\\0&0&\sigma_N^2\end{bmatrix},
+$$
+
+which says two things:
+
+- **Diagonal ($k=\ell$):** $\mathbb E[N(k)^2]=\sigma_N^2$ for every $k$. Every sample is equally noisy.
+- **Off-diagonal ($k\ne\ell$):** $\mathbb E[N(k)N(\ell)]=0$. Different samples are uncorrelated: the noise at one time gives no linear clue about the noise at another time.
+
+**Why "white".** The correlation depends only on the lag $m=k-\ell$: $R_N[m]=\sigma_N^2\,\delta[m]$, where $\delta[m]$ is the unit sample. The power spectral density is the discrete-time Fourier transform of $R_N[m]$; with $\omega$ the normalized angular frequency in rad/sample,
+
+$$
+S_N(e^{j\omega})=\sum_{m=-\infty}^{\infty}R_N[m]\,e^{-j\omega m}=\sigma_N^2\,e^{-j\omega\cdot 0}=\sigma_N^2\qquad\text{for all }\omega .
+$$
+
+Only the $m=0$ term survives, so the spectrum is flat: every frequency carries the same power, as white light contains every color equally. Noise whose samples are correlated has a non-flat spectrum and is called **colored**. Sampled noise is white only in special situations, for example noise with a flat spectrum over $|f|\le W$ sampled at exactly the Nyquist rate $2W$, where the sinc-shaped correlation function is zero at every nonzero multiple of the sampling interval.
+
+**Geometry.** For any unit vector $\mathbf v\in\mathbb R^L$ ($\mathbf v^\top\mathbf v=1$), the noise power along $\mathbf v$ is
+
+$$
+\mathbb E\big[(\mathbf v^\top\mathbf N)^2\big]=\mathbb E[\mathbf v^\top\mathbf N\mathbf N^\top\mathbf v]=\mathbf v^\top\mathbf K_N\mathbf v=\sigma_N^2\,\mathbf v^\top\mathbf v=\sigma_N^2 .
+$$
+
+White noise has the same power in every direction: its covariance ellipsoid $\{\mathbf x:\mathbf x^\top\mathbf K_N^{-1}\mathbf x=1\}$ is a sphere. Colored noise has a genuine ellipsoid, with axes along the eigenvectors of $\mathbf K_N$ (@fig-white-geometry).
+
+```{python}
+#| label: fig-white-geometry
+#| fig-cap: "Noise clouds of two samples, with the ellipse $\\mathbf x^\\top\\mathbf K_N^{-1}\\mathbf x=4$. Left: white noise spreads equally in every direction, and the template $\\mathbf K_N^{-1}\\mathbf s$ points along the signal $\\mathbf s=(1,0)^\\top$. Right: correlated noise ($\\rho=0.8$) is strong along the diagonal, and the template tilts away from that direction."
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(1)
+s = np.array([1.0, 0.0])
+fig, axes = plt.subplots(1, 2, figsize=(8.6, 4.1))
+for ax, rho, title in zip(axes, [0.0, 0.8],
+                          [r"white: $\mathbf{K}_N=\sigma_N^2\mathbf{I}$",
+                           r"colored: $\rho=0.8$"]):
+    K = np.array([[1.0, rho], [rho, 1.0]])
+    Z = rng.multivariate_normal([0, 0], K, size=1500)
+    ax.scatter(Z[:, 0], Z[:, 1], s=4, alpha=0.22, color="0.45", linewidths=0)
+    w, V = np.linalg.eigh(K)
+    t = np.linspace(0, 2*np.pi, 300)
+    ell = V @ np.diag(2*np.sqrt(w)) @ np.vstack([np.cos(t), np.sin(t)])
+    ax.plot(ell[0], ell[1], color="0.3", lw=1.0)
+    hdir = np.linalg.solve(K, s)
+    hdir = hdir/np.linalg.norm(hdir)
+    ax.annotate("", xy=2.7*s, xytext=(0, 0),
+                arrowprops=dict(arrowstyle="-|>", color="tab:blue", lw=2.2))
+    if rho == 0:
+        ax.text(1.9, 0.3, r"$\mathbf{s}\ \parallel\ \mathbf{K}_N^{-1}\mathbf{s}$",
+                color="tab:blue", fontsize=11)
+    else:
+        ax.annotate("", xy=2.7*hdir, xytext=(0, 0),
+                    arrowprops=dict(arrowstyle="-|>", color="tab:red", lw=2.2))
+        ax.text(2.75, 0.18, r"$\mathbf{s}$", color="tab:blue", fontsize=12)
+        p = 2.7*hdir
+        ax.text(p[0] + 0.1, p[1] - 0.35, r"$\mathbf{K}_N^{-1}\mathbf{s}$",
+                color="tab:red", fontsize=12)
+    ax.set_title(title, fontsize=11)
+    ax.set_xlim(-3.6, 3.6)
+    ax.set_ylim(-3.6, 3.6)
+    ax.set_aspect("equal")
+    ax.set_xlabel(r"$N(0)$")
+    ax.set_ylabel(r"$N(1)$")
+    ax.axhline(0, color="0.85", lw=0.6, zorder=0)
+    ax.axvline(0, color="0.85", lw=0.6, zorder=0)
+    ax.spines[["top", "right"]].set_visible(False)
+plt.tight_layout()
+plt.show()
+```
+
+::: {.callout-warning}
+## Pitfall: white is a second-moment property
+"White" constrains only the covariance. It says nothing about the distribution ("white *Gaussian*" adds that), and uncorrelated does not mean independent. For example, with $U$ uniform on $[0,2\pi)$, the sequence $N(k)=\sqrt2\,\sigma_N\cos(kU)$, $k=1,2,\dots$, has zero mean and $\mathbb E[N(k)N(\ell)]=\sigma_N^2\,\delta_{k\ell}$ by the orthogonality of cosines, so it is white. Yet $\cos 2U=2\cos^2U-1$ gives $N(2)=\sqrt2\,\big(N(1)^2-\sigma_N^2\big)/\sigma_N$, an exact function of $N(1)$. Whiteness rules out *linear* prediction only, which is all that a linear estimator can exploit. For Gaussian noise, uncorrelated and independent coincide, so white Gaussian noise has i.i.d. $\mathcal N(0,\sigma_N^2)$ samples.
+:::
+
+## The weights follow the signal {#sec-white-weights}
+
+*Step 1. Invert.* $\mathbf K_N^{-1}=\frac{1}{\sigma_N^2}\,\mathbf I$.
+
+*Step 2. The two pieces of @eq-hlin.* The scalar in the denominator and the template become
+
+$$
+\mathcal I=\mathbf s^\top\Big(\frac{1}{\sigma_N^2}\mathbf I\Big)\mathbf s=\frac{\mathbf s^\top\mathbf s}{\sigma_N^2}=\frac{\mathcal E}{\sigma_N^2},
+\qquad
+\mathbf K_N^{-1}\mathbf s=\frac{\mathbf s}{\sigma_N^2}.
+$$
+
+*Step 3. Substitute, then multiply numerator and denominator by $\sigma_N^2$:*
+
+$$
+\begin{aligned}
+\mathbf h_{\rm LIN}&=\frac{\sigma_\theta^2}{1+\sigma_\theta^2\mathcal E/\sigma_N^2}\cdot\frac{\mathbf s}{\sigma_N^2}
+=\frac{\sigma_\theta^2}{\sigma_N^2+\sigma_\theta^2\,\mathcal E}\;\mathbf s\\
+&\xrightarrow{\ \mathcal E=1\ }\;\frac{\sigma_\theta^2}{\sigma_N^2+\sigma_\theta^2}\;\mathbf s .
+\end{aligned}
+$$ {#eq-hwhite}
+
+Each weight is proportional to the waveform, $h_{\rm LIN}(\ell)\propto s(\ell)$: the filter has the shape of the signal.
+
+::: {.callout-warning}
+## Pitfall: $\mathbf s$ on top, $\mathbf s^\top\mathbf s$ below
+The two appearances of $\mathbf s$ in @eq-hwhite play different roles. $\mathbf s^\top\mathbf s=\mathcal E$ in the denominator is a scalar, the energy, and the unit-energy convention sets it to $1$. The $\mathbf s$ in the numerator is an $L\times1$ vector, the shape, and it must stay because $\mathbf h_{\rm LIN}$ is a vector of $L$ weights. The two cannot cancel; dividing by a vector is not even defined.
+
+The energy in the denominator has a job. Let the noise vanish: $\mathbf h_{\rm LIN}\to\mathbf s/(\mathbf s^\top\mathbf s)$, and for $\mathbf X=\theta\mathbf s$ the estimate is $\mathbf s^\top(\theta\mathbf s)/(\mathbf s^\top\mathbf s)=\theta$, exactly right. Dividing by $\mathbf s^\top\mathbf s$ removes the energy that the correlation $\mathbf s^\top\mathbf X$ picks up.
+:::
+
+**Why white noise makes the weights proportional to $\mathbf s$.** In general the template $\mathbf K_N^{-1}\mathbf s$ does two jobs, and white noise leaves nothing for either.
+
+*Job 1: unequal noise levels.* If the noise is uncorrelated but $\mathbf K_N=\operatorname{diag}(\sigma_0^2,\dots,\sigma_{L-1}^2)$, the template has entries $s(\ell)/\sigma_\ell^2$: noisier samples count less. With equal variances this is just $s(\ell)$ up to a constant.
+
+*Job 2: correlated noise.* Take $L=2$, put all the signal in sample $0$, $\mathbf s=(1,0)^\top$, and let the two noise samples have correlation coefficient $\rho$ with $|\rho|<1$. Inverting the $2\times2$ matrix (swap the diagonal, negate the off-diagonal, divide by the determinant $\sigma_N^4(1-\rho^2)$),
+
+$$
+\mathbf K_N=\sigma_N^2\begin{bmatrix}1&\rho\\ \rho&1\end{bmatrix},\qquad
+\mathbf K_N^{-1}=\frac{1}{\sigma_N^2(1-\rho^2)}\begin{bmatrix}1&-\rho\\ -\rho&1\end{bmatrix},
+$$
+
+and therefore
+
+$$
+\mathbf K_N^{-1}\mathbf s=\frac{1}{\sigma_N^2(1-\rho^2)}\begin{bmatrix}1\\ -\rho\end{bmatrix}.
+$$
+
+The estimator therefore combines
+
+$$
+X(0)-\rho X(1)=\theta+\big[N(0)-\rho N(1)\big].
+$$
+
+Sample $1$ contains no signal, but it is a *noise reference*: $\rho N(1)$ is the best linear prediction of $N(0)$ from $N(1)$, and subtracting it leaves noise of variance
+
+$$
+\operatorname{Var}\big(N(0)-\rho N(1)\big)=\sigma_N^2+\rho^2\sigma_N^2-2\rho\cdot\rho\,\sigma_N^2=\sigma_N^2(1-\rho^2)<\sigma_N^2 .
+$$
+
+For $\sigma_N^2=4$ and $\rho=0.5$ the noise variance drops from $4$ to $3$. With white noise ($\rho=0$) the weight on sample $1$ is zero: a sample without signal is useless, because its noise says nothing about the other sample's noise. @fig-white-geometry shows the same tilt for $\rho=0.8$.
+
+With both jobs gone, the only thing left to weight a sample by is how much signal it carries, $s(\ell)$.
+
+## Shrinkage and "nearly unbiased" {#sec-white-bias}
+
+With @eq-hwhite the estimator is
+
+$$
+\hat\theta_{\rm LIN}=\frac{\sigma_\theta^2}{\sigma_N^2+\sigma_\theta^2\mathcal E}\sum_{\ell=0}^{L-1}s(\ell)X(\ell)
+\;\xrightarrow{\ \mathcal E=1\ }\;
+\frac{\sigma_\theta^2}{\sigma_N^2+\sigma_\theta^2}\sum_{\ell=0}^{L-1}s(\ell)X(\ell).
+$$
+
+The scale factor depends only on how the noise variance compares with the prior variance. To see what it does, fix $\theta$ and average over the noise only. Because $\mathbf N$ is independent of $\theta$ and has zero mean, $\mathbb E[X(\ell)\mid\theta]=\theta s(\ell)$, so
+
+$$
+\begin{aligned}
+\mathbb E[\hat\theta_{\rm LIN}\mid\theta]
+&=\frac{\sigma_\theta^2}{\sigma_N^2+\sigma_\theta^2\mathcal E}\sum_\ell s(\ell)\,\theta s(\ell)\\
+&=\frac{\sigma_\theta^2\,\mathcal E}{\sigma_N^2+\sigma_\theta^2\mathcal E}\,\theta\ \equiv\ g\,\theta ,
+\end{aligned}
+$$ {#eq-cond-mean}
+
+where the shrinkage factor $g$ lies strictly between $0$ and $1$ and the second line uses $\sum_\ell s^2(\ell)=\mathcal E$. The bias for a given $\theta$ is
+
+$$
+b(\theta)=\mathbb E[\hat\theta_{\rm LIN}\mid\theta]-\theta=-(1-g)\,\theta=-\frac{\sigma_N^2}{\sigma_N^2+\sigma_\theta^2\mathcal E}\,\theta .
+$$ {#eq-cond-bias}
+
+- When $\sigma_N^2\ll\sigma_\theta^2\mathcal E$, $g\approx1$ and $b(\theta)\approx0$ for every $\theta$: the estimate is **nearly unbiased**.
+- Otherwise the estimate is scaled down toward the prior mean $0$. This **shrinkage** reflects how little the noisy data can be trusted.
+
+For a general $\mathbf K_N$ the same computation gives $g=\sigma_\theta^2\mathcal I/(1+\sigma_\theta^2\mathcal I)$, which reduces to @eq-cond-mean when $\mathcal I=\mathcal E/\sigma_N^2$.
+
+::: {.callout-warning}
+## Pitfall: two meanings of "unbiased"
+Averaged over $\theta$ as well, $\mathbb E[\hat\theta_{\rm LIN}-\theta]=g\,\mathbb E[\theta]-\mathbb E[\theta]=0$ for any $g$, so in the Bayesian sense the estimator is always unbiased. "Nearly unbiased" is a statement about the bias for a *fixed* $\theta$, @eq-cond-bias, which is the notion used for nonrandom parameters.
+:::
+
+## MSE in white noise {#sec-white-mse}
+
+Substituting $\mathcal I=\mathcal E/\sigma_N^2$ into @eq-lmmse-mse and multiplying numerator and denominator by $\sigma_N^2$,
+
+$$
+\begin{aligned}
+\mathbb E[\varepsilon^2]_{\min}&=\frac{\sigma_\theta^2}{1+\sigma_\theta^2\mathcal E/\sigma_N^2}=\frac{\sigma_\theta^2\,\sigma_N^2}{\sigma_N^2+\sigma_\theta^2\mathcal E}\\
+&\xrightarrow{\ \mathcal E=1\ }\;\frac{\sigma_\theta^2}{1+\sigma_\theta^2/\sigma_N^2}.
+\end{aligned}
+$$ {#eq-mse-white}
+
+- As $\sigma_N^2\to0$, the MSE goes to $0$: the data are perfect.
+- As $\sigma_N^2\to\infty$, the MSE rises to $\sigma_\theta^2$: the data are useless, and the best one can do is guess the prior mean, $\hat\theta=0$.
+
+So the MSE *increases* with the noise variance and saturates at the prior variance, while it *decreases* with the SNR $\gamma=\sigma_\theta^2\mathcal E/\sigma_N^2$ (@fig-mse-noise). The ML variance, derived in @sec-ml-amp, is shown for comparison: it grows without bound, because ML has no prior to fall back on.
+
+```{python}
+#| label: fig-mse-noise
+#| fig-cap: "Error of the two estimators in white noise ($\\sigma_\\theta^2=1$, $\\mathcal E=10$). (a) Against the noise variance, the LMMSE error rises and saturates at the prior variance, while the ML variance grows linearly. (b) Against the SNR $\\gamma$, both errors fall, and they merge at high SNR. Dots mark the running example ($\\sigma_N^2=4$, $\\gamma=2.5$)."
+st2, E = 1.0, 10.0
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(9.0, 3.7))
+sN2 = np.linspace(0, 20, 400)
+a1.plot(sN2, st2*sN2/(sN2 + st2*E), color="tab:blue", lw=2, label="LMMSE (MSE)")
+a1.plot(sN2, sN2/E, color="tab:red", lw=1.8, ls="--", label="ML (variance)")
+a1.axhline(st2, color="0.5", lw=1, ls=":")
+a1.text(20, st2 + 0.04, r"$\sigma_\theta^2$ (ignore the data)", ha="right",
+        va="bottom", fontsize=9, color="0.35")
+a1.plot([4, 4], [2/7, 0.4], "o", color="k", ms=4)
+a1.annotate("running example", xy=(4, 2/7), xytext=(7.5, 0.12), fontsize=9,
+            arrowprops=dict(arrowstyle="-", color="0.4", lw=0.8))
+a1.set_xlabel(r"noise variance $\sigma_N^2$")
+a1.set_ylabel("mean-squared error")
+a1.set_ylim(0, 1.6)
+a1.set_xlim(0, 20)
+a1.set_title(r"(a) rises with the noise, saturates at $\sigma_\theta^2$", fontsize=10)
+a1.legend(frameon=False, fontsize=9, loc="upper left")
+gam = np.logspace(-2, 2, 400)
+a2.semilogx(gam, 1/(1 + gam), color="tab:blue", lw=2, label=r"LMMSE: $1/(1+\gamma)$")
+a2.semilogx(gam, 1/gam, color="tab:red", lw=1.8, ls="--", label=r"ML: $1/\gamma$")
+a2.plot([2.5, 2.5], [1/3.5, 0.4], "o", color="k", ms=4)
+a2.set_ylim(0, 1.6)
+a2.set_xlabel(r"SNR $\gamma=\sigma_\theta^2\mathcal{I}$")
+a2.set_ylabel(r"error $/\ \sigma_\theta^2$")
+a2.set_title("(b) falls with the SNR", fontsize=10)
+a2.legend(frameon=False, fontsize=9, loc="upper right")
+for ax in (a1, a2):
+    ax.spines[["top", "right"]].set_visible(False)
+plt.tight_layout()
+plt.show()
+```
+
+::: {.callout-tip}
+## Numbers (running example: $\mathcal E=10$, $\sigma_N^2=4$, $\sigma_\theta^2=1$)
+$\mathcal I=10/4=2.5$ and $\gamma=2.5$. The weights are $h_{\rm LIN}(\ell)=1/(4+10)=1/14$ for every $\ell$, so $\hat\theta_{\rm LIN}=\frac{1}{14}\sum_\ell X(\ell)=\frac57\bar X$, where $\bar X$ is the sample mean. The shrinkage factor is $g=10/14=5/7$, the bias for a given $\theta$ is $-\frac27\theta$, and the MSE is $4/14=2/7\approx0.286$.
+:::
+
+# Maximum Likelihood Estimation {#sec-ml}
+
+## When the parameter is not random {#sec-ml-why}
+
+Many parameters enter the signal nonlinearly (a delay, a frequency, a phase), and often no prior can be justified for them. Then the parameter is treated as an unknown constant, and the estimate is the value that makes the observed data most probable. Consider
+
+$$
+\mathbf X=\mathbf s(\boldsymbol\theta)+\mathbf N,\qquad \mathbf N\sim\mathcal N(\mathbf 0,\mathbf K_N),
+$$ {#eq-gen-model}
+
+where $\boldsymbol\theta\in\mathbb R^P$ is deterministic and $\mathbf s(\boldsymbol\theta)$ is a known function. Then $\mathbf X\sim\mathcal N\big(\mathbf s(\boldsymbol\theta),\mathbf K_N\big)$: the parameters move the mean, and the covariance stays $\mathbf K_N$.
+
+## Log-likelihood and score {#sec-score}
+
+The Gaussian density gives the log-likelihood
+
+$$
+\ln p(\mathbf X;\boldsymbol\theta)=-\frac12\ln\det(2\pi\mathbf K_N)-\frac12\,\mathbf e^\top\mathbf K_N^{-1}\mathbf e,
+$$ {#eq-loglik}
+
+where $\mathbf e(\boldsymbol\theta)=\mathbf X-\mathbf s(\boldsymbol\theta)$ is the residual between the data and a candidate signal. The first term does not depend on $\boldsymbol\theta$, so maximizing the likelihood means minimizing $\mathbf e^\top\mathbf K_N^{-1}\mathbf e$: a weighted least-squares fit in which $\mathbf K_N^{-1}$ discounts the directions where the noise is strong.
+
+To differentiate we need one rule. For a symmetric matrix $\mathbf A$ and a vector $\mathbf e$ that depends on a scalar $t$,
+
+$$
+\frac{\partial}{\partial t}\big(\mathbf e^\top\mathbf A\,\mathbf e\big)=2\,\mathbf e^\top\mathbf A\,\frac{\partial\mathbf e}{\partial t}.
+$$ {#eq-quad-rule}
+
+*Proof.* Write the quadratic form with entries, $\mathbf e^\top\mathbf A\,\mathbf e=\sum_m\sum_n e_m a_{mn}e_n$, and apply the product rule:
+
+$$
+\frac{\partial}{\partial t}\sum_{m,n}e_m a_{mn}e_n=\sum_{m,n}\frac{\partial e_m}{\partial t}\,a_{mn}e_n+\sum_{m,n}e_m a_{mn}\,\frac{\partial e_n}{\partial t}.
+$$
+
+In the first sum, swap the names of the summation indices $m\leftrightarrow n$ and use the symmetry $a_{nm}=a_{mn}$: it becomes $\sum_{m,n}e_m a_{mn}\,\partial e_n/\partial t$, identical to the second sum. The total is therefore $2\sum_{m,n}e_m a_{mn}\,\partial e_n/\partial t=2\,\mathbf e^\top\mathbf A\,\partial\mathbf e/\partial t$. $\square$
+
+Apply @eq-quad-rule with $\mathbf A=\mathbf K_N^{-1}$ (symmetric, because $\mathbf K_N$ is) and $t=\theta_i$. Since $\partial\mathbf e/\partial\theta_i=-\partial\mathbf s/\partial\theta_i$,
+
+$$
+\begin{aligned}
+\frac{\partial\ln p(\mathbf X;\boldsymbol\theta)}{\partial\theta_i}
+&=-\frac12\cdot2\,\mathbf e^\top\mathbf K_N^{-1}\Big(-\frac{\partial\mathbf s}{\partial\theta_i}\Big)\\
+&=\big[\mathbf X-\mathbf s(\boldsymbol\theta)\big]^\top\mathbf K_N^{-1}\,\frac{\partial\mathbf s(\boldsymbol\theta)}{\partial\theta_i}.
+\end{aligned}
+$$ {#eq-score}
+
+Collect the derivatives in the $L\times P$ Jacobian $\mathbf J=\big[\partial\mathbf s/\partial\theta_1,\ \dots,\ \partial\mathbf s/\partial\theta_P\big]$, whose entry $(\ell,i)$ is $\partial s(\ell,\boldsymbol\theta)/\partial\theta_i$. The $i$-th entry of $\mathbf J^\top\mathbf K_N^{-1}\mathbf e$ is $(\partial\mathbf s/\partial\theta_i)^\top\mathbf K_N^{-1}\mathbf e=\sum_\ell\big(\partial s(\ell,\boldsymbol\theta)/\partial\theta_i\big)\big(\mathbf K_N^{-1}\mathbf e\big)_\ell$, which is @eq-score with the scalar transposed. So the **score** in vector form is
+
+$$
+\mathbf u\equiv\nabla_{\boldsymbol\theta}\ln p(\mathbf X;\boldsymbol\theta)=\mathbf J^\top\mathbf K_N^{-1}\big[\mathbf X-\mathbf s(\boldsymbol\theta)\big].
+$$ {#eq-score-vec}
+
+If the maximum lies in the interior and the likelihood is differentiable, the ML estimate solves the $P$ equations $\mathbf u=\mathbf 0$:
+
+$$
+\mathbf J(\hat{\boldsymbol\theta}_{\rm ML})^\top\mathbf K_N^{-1}\big[\mathbf X-\mathbf s(\hat{\boldsymbol\theta}_{\rm ML})\big]=\mathbf 0 .
+$$ {#eq-ml-eq}
+
+::: {.callout-note}
+## Intuition: the residual is orthogonal to every possible move
+The columns of $\mathbf J$ are the directions in which the signal moves when the parameters change. @eq-ml-eq says that at the ML estimate the residual is orthogonal to all of them, in the inner product $\langle\mathbf a,\mathbf c\rangle=\mathbf a^\top\mathbf K_N^{-1}\mathbf c$, which whitening turns into the ordinary one. No small change of the parameters can bring the signal closer to the data. This is the orthogonality idea of @sec-orth again, applied to fitting the signal instead of weighting the samples.
+:::
+
+## The Fisher information matrix {#sec-fim}
+
+The Fisher information matrix has entries $F_{ij}=-\mathbb E\big[\partial^2\ln p/\partial\theta_i\,\partial\theta_j\big]$, equivalently $F_{ij}=\mathbb E[u_iu_j]$.
+
+*Step 1. Differentiate the score.* @eq-score is a product $\mathbf a^\top\mathbf c$ with $\mathbf a=\mathbf X-\mathbf s(\boldsymbol\theta)$ and $\mathbf c=\mathbf K_N^{-1}\,\partial\mathbf s/\partial\theta_i$. The product rule $\partial(\mathbf a^\top\mathbf c)/\partial\theta_j=(\partial\mathbf a/\partial\theta_j)^\top\mathbf c+\mathbf a^\top\,\partial\mathbf c/\partial\theta_j$, with $\partial\mathbf a/\partial\theta_j=-\partial\mathbf s/\partial\theta_j$ and $\partial\mathbf c/\partial\theta_j=\mathbf K_N^{-1}\,\partial^2\mathbf s/\partial\theta_i\partial\theta_j$, gives
+
+$$
+\frac{\partial^2\ln p}{\partial\theta_i\,\partial\theta_j}
+=-\Big(\frac{\partial\mathbf s}{\partial\theta_j}\Big)^{\!\top}\mathbf K_N^{-1}\frac{\partial\mathbf s}{\partial\theta_i}
++\big[\mathbf X-\mathbf s(\boldsymbol\theta)\big]^\top\mathbf K_N^{-1}\frac{\partial^2\mathbf s}{\partial\theta_i\,\partial\theta_j}.
+$$
+
+*Step 2. Take $-\mathbb E[\cdot]$.* The first term is deterministic. In the second, everything except $\mathbf X-\mathbf s(\boldsymbol\theta)=\mathbf N$ is deterministic, and $\mathbb E[\mathbf N]=\mathbf 0$, so it averages to zero:
+
+$$
+F_{ij}=\Big(\frac{\partial\mathbf s}{\partial\theta_i}\Big)^{\!\top}\mathbf K_N^{-1}\frac{\partial\mathbf s}{\partial\theta_j},
+\qquad
+\mathbf F=\mathbf J^\top\mathbf K_N^{-1}\mathbf J .
+$$ {#eq-fim}
+
+The order of $i$ and $j$ does not matter, because a scalar equals its transpose and $\mathbf K_N^{-1}$ is symmetric. For an unbiased estimator the Cramér–Rao bound is $\operatorname{Cov}(\hat{\boldsymbol\theta})\succeq\mathbf F^{-1}$, so in particular $\operatorname{Var}(\hat\theta_i)\ge[\mathbf F^{-1}]_{ii}$.
+
+::: {.callout-note}
+## Intuition: sensitivity measured in units of noise
+Let $\mathbf W=\mathbf K_N^{-1/2}$ be the symmetric square root of $\mathbf K_N^{-1}$, so that $\mathbf W\mathbf N$ is white with unit variance. Then $F_{ii}=\big\|\mathbf W\,\partial\mathbf s/\partial\theta_i\big\|^2$: the squared distance, measured in noise standard deviations after whitening, that the noise-free signal travels per unit change of $\theta_i$. A parameter that barely moves the signal compared with the noise is hard to estimate.
+
+The curvature term dropped in Step 2 is random with zero mean, so the observed curvature of the log-likelihood fluctuates around $\mathbf F$. For a signal that is linear in the parameters, $\partial^2\mathbf s=\mathbf 0$, and the observed curvature equals $\mathbf F$ exactly.
+:::
+
+## The bias-aware Cramér–Rao bound {#sec-bias-crb}
+
+When $\mathbf s(\boldsymbol\theta)$ is nonlinear, ML estimates are usually biased for finite $L$, and a bound that allows bias is needed. Define
+
+- the bias $\mathbf b(\boldsymbol\theta)=\mathbb E[\hat{\boldsymbol\theta}]-\boldsymbol\theta$;
+- the mean Jacobian $\mathbf G=\partial\,\mathbb E[\hat{\boldsymbol\theta}]/\partial\boldsymbol\theta^\top$, with entries $G_{ij}=\partial\,\mathbb E[\hat\theta_i]/\partial\theta_j=\delta_{ij}+\partial b_i/\partial\theta_j$, since $\mathbb E[\hat\theta_i]=\theta_i+b_i$ and $\partial\theta_i/\partial\theta_j=\delta_{ij}$;
+- the MSE matrix $\mathbf M=\mathbb E\big[(\hat{\boldsymbol\theta}-\boldsymbol\theta)(\hat{\boldsymbol\theta}-\boldsymbol\theta)^\top\big]$.
+
+Under the usual regularity conditions, every estimator satisfies
+
+$$
+\mathbf M\succeq\mathbf b\mathbf b^\top+\mathbf G\,\mathbf F^{-1}\mathbf G^\top .
+$$ {#eq-biascrb}
+
+Its $(i,i)$ entry bounds one component: $\mathbb E\big[(\hat\theta_i-\theta_i)^2\big]\ge b_i^2+\big[\mathbf G\mathbf F^{-1}\mathbf G^\top\big]_{ii}$. For a single parameter, $\mathbf G=1+b'(\theta)$ with $b'=db/d\theta$, and the Gaussian Fisher information @eq-fim gives
+
+$$
+\mathbb E[\varepsilon^2]\ \ge\ b^2(\theta)+\frac{\big(1+b'(\theta)\big)^2}{\big(\partial\mathbf s/\partial\theta\big)^\top\mathbf K_N^{-1}\,\big(\partial\mathbf s/\partial\theta\big)} .
+$$ {#eq-biascrb-scalar}
+
+With white noise the denominator is $\sum_\ell\big(\partial s(\ell,\theta)/\partial\theta\big)^2/\sigma_N^2$, so
+
+$$
+\mathbb E[\varepsilon^2]\ \ge\ b^2(\theta)+\frac{\sigma_N^2\big(1+b'(\theta)\big)^2}{\sum_{\ell=0}^{L-1}\big(\partial s(\ell,\theta)/\partial\theta\big)^2},
+$$
+
+which shows how the bias and the noise variance both enter the error.
+
+**Proof of @eq-biascrb.**
+
+*Step 1. Stack the error and the score.* Let
+
+$$
+\mathbf z=\begin{bmatrix}\hat{\boldsymbol\theta}-\boldsymbol\theta-\mathbf b\\ \mathbf u\end{bmatrix}\in\mathbb R^{2P}.
+$$
+
+For any $\boldsymbol\alpha\in\mathbb R^{2P}$, $\boldsymbol\alpha^\top\mathbb E[\mathbf z\mathbf z^\top]\boldsymbol\alpha=\mathbb E\big[(\boldsymbol\alpha^\top\mathbf z)^2\big]\ge0$, so $\mathbb E[\mathbf z\mathbf z^\top]\succeq\mathbf 0$.
+
+*Step 2. Compute the blocks.*
+
+Top-left block. Write $\mathbf d=\hat{\boldsymbol\theta}-\boldsymbol\theta-\mathbf b$, which has zero mean. Then $\mathbf M=\mathbb E[(\mathbf d+\mathbf b)(\mathbf d+\mathbf b)^\top]=\mathbb E[\mathbf d\mathbf d^\top]+\mathbb E[\mathbf d]\,\mathbf b^\top+\mathbf b\,\mathbb E[\mathbf d]^\top+\mathbf b\mathbf b^\top=\mathbb E[\mathbf d\mathbf d^\top]+\mathbf b\mathbf b^\top$, so $\mathbb E[\mathbf d\mathbf d^\top]=\mathbf M-\mathbf b\mathbf b^\top$.
+
+Bottom-right block. $\mathbb E[\mathbf u\mathbf u^\top]=\mathbf F$.
+
+Off-diagonal block. The score has zero mean, $\mathbb E[u_j]=\int\partial p/\partial\theta_j\,d\mathbf x=\partial_{\theta_j}\!\int p\,d\mathbf x=0$, so the constants $\theta_i+b_i$ drop out. Using $u_j\,p=\partial p/\partial\theta_j$,
+
+$$
+\begin{aligned}
+\mathbb E[d_iu_j]=\mathbb E[\hat\theta_i u_j]
+&=\int\hat\theta_i(\mathbf x)\,\frac{\partial p(\mathbf x;\boldsymbol\theta)}{\partial\theta_j}\,d\mathbf x\\
+&=\frac{\partial}{\partial\theta_j}\int\hat\theta_i(\mathbf x)\,p(\mathbf x;\boldsymbol\theta)\,d\mathbf x
+=\frac{\partial\,\mathbb E[\hat\theta_i]}{\partial\theta_j}=G_{ij}.
+\end{aligned}
+$$
+
+The estimator depends on the data only, so the derivative acts on $p$ alone; moving it outside the integral is the regularity condition. Therefore
+
+$$
+\mathbb E[\mathbf z\mathbf z^\top]=\begin{bmatrix}\mathbf M-\mathbf b\mathbf b^\top&\mathbf G\\ \mathbf G^\top&\mathbf F\end{bmatrix}\succeq\mathbf 0 .
+$$
+
+*Step 3. Choose a test vector.* For any $\boldsymbol\beta\in\mathbb R^P$, take $\boldsymbol\alpha=\begin{bmatrix}\boldsymbol\beta\\ -\mathbf F^{-1}\mathbf G^\top\boldsymbol\beta\end{bmatrix}$. With $\mathbf A=\mathbf M-\mathbf b\mathbf b^\top$ and the quadratic form of a block matrix,
+
+$$
+\begin{aligned}
+\boldsymbol\alpha^\top\mathbb E[\mathbf z\mathbf z^\top]\boldsymbol\alpha
+&=\boldsymbol\beta^\top\mathbf A\boldsymbol\beta+2\,\boldsymbol\beta^\top\mathbf G\big(-\mathbf F^{-1}\mathbf G^\top\boldsymbol\beta\big)\\
+&\quad+\big(\mathbf F^{-1}\mathbf G^\top\boldsymbol\beta\big)^\top\mathbf F\,\big(\mathbf F^{-1}\mathbf G^\top\boldsymbol\beta\big)\\
+&=\boldsymbol\beta^\top\mathbf A\boldsymbol\beta-2\,\boldsymbol\beta^\top\mathbf G\mathbf F^{-1}\mathbf G^\top\boldsymbol\beta+\boldsymbol\beta^\top\mathbf G\mathbf F^{-1}\mathbf G^\top\boldsymbol\beta\\
+&=\boldsymbol\beta^\top\big(\mathbf M-\mathbf b\mathbf b^\top-\mathbf G\mathbf F^{-1}\mathbf G^\top\big)\boldsymbol\beta\ \ge\ 0 .
+\end{aligned}
+$$
+
+In the third term, $\mathbf F^{-1}$ is symmetric, so $(\mathbf F^{-1}\mathbf G^\top\boldsymbol\beta)^\top=\boldsymbol\beta^\top\mathbf G\mathbf F^{-1}$, and $\mathbf F^{-1}\mathbf F\mathbf F^{-1}=\mathbf F^{-1}$.
+
+*Step 4. Conclude.* The inequality holds for every $\boldsymbol\beta$, which is the definition of @eq-biascrb. Taking $\boldsymbol\beta$ to pick out one component gives its $(i,i)$ entry, and for $P=1$, with $\mathbf G=1+b'$ and a scalar $\mathbf F$, it gives @eq-biascrb-scalar. $\square$
+
+::: {.callout-note}
+## Intuition: what the test vector does
+$\mathbf G\mathbf F^{-1}\mathbf u$ is the best linear prediction of the centered error $\mathbf d$ from the score, and $\boldsymbol\alpha^\top\mathbf z=\boldsymbol\beta^\top\big(\mathbf d-\mathbf G\mathbf F^{-1}\mathbf u\big)$ is the part of the error that the score cannot explain. The bound says the error is at least the part the score explains, $\mathbf G\mathbf F^{-1}\mathbf G^\top$, plus the bias. The factor $(1+b')^2$ shows how bias can *lower* the variance part: an estimator whose mean responds less than one-for-one to $\theta$ ($b'<0$) may have a variance below $1/F$. Shrinkage estimators do exactly this (@sec-on-bound).
+:::
+
+## When is the bound attained? {#sec-efficiency}
+
+Equality in Step 3 for a direction $\boldsymbol\beta$ means $\mathbb E\big[(\boldsymbol\alpha^\top\mathbf z)^2\big]=0$, i.e. $\boldsymbol\alpha^\top\mathbf z=0$ with probability one. Equality in every direction, which is equality in @eq-biascrb as a matrix, therefore means
+
+$$
+\hat{\boldsymbol\theta}-\boldsymbol\theta-\mathbf b=\mathbf G\mathbf F^{-1}\mathbf u
+\quad\Longleftrightarrow\quad
+\mathbf u=\mathbf F\mathbf G^{-1}\big(\hat{\boldsymbol\theta}-\boldsymbol\theta-\mathbf b\big),
+$$ {#eq-eff}
+
+where the second form multiplies on the left by $\mathbf G^{-1}$ and then by $\mathbf F$ (assuming $\mathbf G$ is invertible). An estimator is **efficient**, i.e. attains the bound, exactly when its centered error is a linear function of the score.
+
+For the Gaussian model, substitute @eq-score-vec and @eq-fim:
+
+$$
+\mathbf J^\top\mathbf K_N^{-1}\big[\mathbf X-\mathbf s(\boldsymbol\theta)\big]=\mathbf J^\top\mathbf K_N^{-1}\mathbf J\;\mathbf G^{-1}\big[\hat{\boldsymbol\theta}(\mathbf X)-\boldsymbol\theta-\mathbf b\big].
+$$ {#eq-eff-gauss}
+
+**Linear model.** Let $\mathbf s(\boldsymbol\theta)=\mathbf H\boldsymbol\theta$ with a constant $L\times P$ matrix $\mathbf H$, so $\mathbf J=\mathbf H$, and ask for an unbiased estimator ($\mathbf b=\mathbf 0$, $\mathbf G=\mathbf I$). Then @eq-eff-gauss becomes
+
+$$
+\mathbf H^\top\mathbf K_N^{-1}\big(\mathbf X-\mathbf H\boldsymbol\theta\big)=\mathbf H^\top\mathbf K_N^{-1}\mathbf H\,\big(\hat{\boldsymbol\theta}-\boldsymbol\theta\big).
+$$
+
+Expanding both sides, the term $-\mathbf H^\top\mathbf K_N^{-1}\mathbf H\,\boldsymbol\theta$ appears on each side and cancels, leaving $\mathbf H^\top\mathbf K_N^{-1}\mathbf X=\mathbf H^\top\mathbf K_N^{-1}\mathbf H\,\hat{\boldsymbol\theta}$. When the columns of $\mathbf H$ are linearly independent, $\mathbf H^\top\mathbf K_N^{-1}\mathbf H$ is invertible and
+
+$$
+\hat{\boldsymbol\theta}=\big(\mathbf H^\top\mathbf K_N^{-1}\mathbf H\big)^{-1}\mathbf H^\top\mathbf K_N^{-1}\mathbf X .
+$$ {#eq-wls}
+
+The unknown $\boldsymbol\theta$ cancelled, and that is essential: an estimator may depend on the data only, so the identity can define one only if $\boldsymbol\theta$ drops out. The result is also the solution of the ML equations @eq-ml-eq with $\mathbf J=\mathbf H$, so in the linear Gaussian model the ML estimator is efficient for every $\boldsymbol\theta$.
+
+**Nonlinear models.** For one parameter and $b=0$, solving @eq-eff-gauss gives $\hat\theta=\theta+\mathbf J(\theta)^\top\mathbf K_N^{-1}\big[\mathbf X-\mathbf s(\theta)\big]/F(\theta)$, which in general still contains $\theta$. Then no unbiased estimator attains the bound; only an affine signal makes $\theta$ drop out (@sec-ex-affine). For a delay, a frequency or a phase, the ML estimator approaches the bound only as the SNR or $L$ grows.
+
+**An efficient estimator comes from the ML estimate.** Suppose @eq-eff holds for every value of $\boldsymbol\theta$. Evaluate it at the particular value $\boldsymbol\theta=\hat{\boldsymbol\theta}_{\rm ML}(\mathbf X)$, where the score is zero, and use that $\mathbf F\mathbf G^{-1}$ is invertible:
+
+$$
+\mathbf 0=\mathbf F\mathbf G^{-1}\Big(\hat{\boldsymbol\theta}(\mathbf X)-\hat{\boldsymbol\theta}_{\rm ML}(\mathbf X)-\mathbf b\big(\hat{\boldsymbol\theta}_{\rm ML}(\mathbf X)\big)\Big),
+$$
+
+so
+
+$$
+\hat{\boldsymbol\theta}(\mathbf X)=\hat{\boldsymbol\theta}_{\rm ML}(\mathbf X)+\mathbf b\big(\hat{\boldsymbol\theta}_{\rm ML}(\mathbf X)\big).
+$$ {#eq-eff-ml}
+
+For an unbiased estimator this says $\hat{\boldsymbol\theta}=\hat{\boldsymbol\theta}_{\rm ML}$: if an efficient unbiased estimator exists, it is the ML estimator.
+
+::: {.callout-note}
+## Intuition: why we may set $\boldsymbol\theta=\hat{\boldsymbol\theta}_{\rm ML}$
+@eq-eff is an identity in $\boldsymbol\theta$: it must hold whatever the true value is. Any value may therefore be substituted, and $\hat{\boldsymbol\theta}_{\rm ML}(\mathbf X)$ is the convenient one because it makes the score vanish. Nothing is assumed about the true parameter being equal to the estimate.
+:::
+
+## Example: the amplitude of a known waveform {#sec-ml-amp}
+
+Return to the amplitude model, now with $\theta$ an unknown constant: $\mathbf X=\theta\,\mathbf s+\mathbf N$ with $\mathbf N\sim\mathcal N(\mathbf 0,\mathbf K_N)$, and $\mathbf x$ an observed value of $\mathbf X$. Here $\mathbf s(\theta)=\theta\,\mathbf s$, so $\partial\mathbf s/\partial\theta=\mathbf s$ and $\partial^2\mathbf s/\partial\theta^2=\mathbf 0$.
+
+*Step 1. Log-likelihood.* From @eq-loglik,
+
+$$
+\ln p(\mathbf x;\theta)=-\frac12\ln\det(2\pi\mathbf K_N)-\frac12\,(\mathbf x-\theta\mathbf s)^\top\mathbf K_N^{-1}(\mathbf x-\theta\mathbf s).
+$$
+
+$\theta$ enters only through the quadratic form, which is the whitened squared distance between the data and the candidate signal $\theta\mathbf s$.
+
+*Step 2. Score.* @eq-score with $\partial\mathbf s/\partial\theta=\mathbf s$:
+
+$$
+\frac{\partial\ln p(\mathbf x;\theta)}{\partial\theta}=(\mathbf x-\theta\mathbf s)^\top\mathbf K_N^{-1}\mathbf s .
+$$ {#eq-score-amp}
+
+*Step 3. Normal equation.* Set the score to zero at $\theta=\hat\theta_{\rm ML}$:
+
+$$
+(\mathbf x-\hat\theta_{\rm ML}\,\mathbf s)^\top\mathbf K_N^{-1}\mathbf s=0 .
+$$
+
+*Step 4. Solve.* Distribute; $\hat\theta_{\rm ML}$ is a scalar and comes out:
+
+$$
+\mathbf x^\top\mathbf K_N^{-1}\mathbf s-\hat\theta_{\rm ML}\,\mathbf s^\top\mathbf K_N^{-1}\mathbf s=0 .
+$$
+
+$\mathbf x^\top\mathbf K_N^{-1}\mathbf s$ is a scalar, so it equals its transpose $\mathbf s^\top(\mathbf K_N^{-1})^\top\mathbf x=\mathbf s^\top\mathbf K_N^{-1}\mathbf x$. Hence
+
+$$
+\hat\theta_{\rm ML}=\frac{\mathbf s^\top\mathbf K_N^{-1}\mathbf x}{\mathbf s^\top\mathbf K_N^{-1}\mathbf s}=\frac{\mathbf s^\top\mathbf K_N^{-1}\mathbf x}{\mathcal I}.
+$$ {#eq-ml-amp}
+
+The denominator is positive because $\mathbf K_N^{-1}\succ0$ and $\mathbf s\ne\mathbf 0$. The stationary point is the maximum: $\partial^2\ln p/\partial\theta^2=-\mathbf s^\top\mathbf K_N^{-1}\mathbf s<0$, so the log-likelihood is a downward parabola in $\theta$.
+
+*Step 5. Unbiasedness.* With $\mathbb E[\mathbf X]=\theta\,\mathbf s$,
+
+$$
+\mathbb E[\hat\theta_{\rm ML}]=\frac{\mathbf s^\top\mathbf K_N^{-1}\,\mathbb E[\mathbf X]}{\mathcal I}=\frac{\theta\,\mathbf s^\top\mathbf K_N^{-1}\mathbf s}{\mathcal I}=\theta .
+$$
+
+*Step 6. Fisher information and CRB.* @eq-fim with $\partial\mathbf s/\partial\theta=\mathbf s$ gives $F=\mathbf s^\top\mathbf K_N^{-1}\mathbf s=\mathcal I$; this is why $\mathcal I$ is called the Fisher information of the amplitude. Every unbiased estimator therefore satisfies $\operatorname{Var}(\hat\theta)\ge1/\mathcal I$.
+
+*Step 7. Efficiency.* The score @eq-score-amp can be rewritten as
+
+$$
+(\mathbf x-\theta\mathbf s)^\top\mathbf K_N^{-1}\mathbf s=\mathbf s^\top\mathbf K_N^{-1}\mathbf x-\theta\,\mathcal I=\mathcal I\,\big(\hat\theta_{\rm ML}-\theta\big),
+$$
+
+which is @eq-eff with $b=0$, $G=1$ and $F=\mathcal I$. So $\hat\theta_{\rm ML}$ is efficient: its variance equals the CRB.
+
+*Step 8. The variance, directly.* Substituting $\mathbf X=\theta\mathbf s+\mathbf N$ into @eq-ml-amp gives $\hat\theta_{\rm ML}=\theta+\mathbf s^\top\mathbf K_N^{-1}\mathbf N/\mathcal I$. Writing the square of the scalar $\mathbf s^\top\mathbf K_N^{-1}\mathbf N$ as the scalar times its transpose,
+
+$$
+\begin{aligned}
+\operatorname{Var}(\hat\theta_{\rm ML})
+&=\frac{\mathbb E\big[\mathbf s^\top\mathbf K_N^{-1}\mathbf N\mathbf N^\top\mathbf K_N^{-1}\mathbf s\big]}{\mathcal I^2}
+=\frac{\mathbf s^\top\mathbf K_N^{-1}\mathbf K_N\mathbf K_N^{-1}\mathbf s}{\mathcal I^2}\\
+&=\frac{\mathcal I}{\mathcal I^2}=\frac1{\mathcal I},
+\end{aligned}
+$$ {#eq-ml-var}
+
+which confirms Step 7.
+
+::: {.callout-warning}
+## Pitfall: the variance needs only second moments, the bound needs the density
+Step 8 used only $\mathbb E[\mathbf N]=\mathbf 0$ and $\operatorname{Cov}(\mathbf N)=\mathbf K_N$, so this estimator has variance $1/\mathcal I$ for *any* zero-mean noise with covariance $\mathbf K_N$. Gaussianity is what makes $1/\mathcal I$ the smallest possible variance. For other noise densities with the same covariance, the Fisher information is at least as large, with equality only in the Gaussian case, and this linear estimator is then not efficient. For i.i.d. Laplacian noise of variance $\sigma_N^2$, for example, each sample carries information $2/\sigma_N^2$ instead of $1/\sigma_N^2$, so the CRB is half the variance of the linear estimator.
+:::
+
+**White noise.** With $\mathbf K_N=\sigma_N^2\mathbf I$,
+
+$$
+\begin{aligned}
+\hat\theta_{\rm ML}&=\frac{\mathbf s^\top\mathbf x}{\mathcal E}\;\xrightarrow{\ \mathcal E=1\ }\;\mathbf x^\top\mathbf s=\sum_\ell s(\ell)\,x(\ell),\\
+\operatorname{Var}(\hat\theta_{\rm ML})&=\frac{\sigma_N^2}{\mathcal E}\;\xrightarrow{\ \mathcal E=1\ }\;\sigma_N^2 .
+\end{aligned}
+$$
+
+The estimator is a correlator (a matched filter) normalized by the energy, and it reaches the CRB.
+
+::: {.callout-tip}
+## Numbers (running example)
+$\hat\theta_{\rm ML}=\frac{1}{10}\sum_\ell x(\ell)=\bar x$, the sample mean, with variance $4/10=0.4=1/\mathcal I$.
+:::
+
+# ML versus Linear MMSE {#sec-compare}
+
+Both estimators of the amplitude are now available. This section compares them directly: what each one computes, when each one wins, and what the bias of the linear MMSE estimator buys.
+
+## The same statistic, scaled differently {#sec-shrink}
+
+Multiply and divide @eq-hlin by $\mathcal I$:
+
+$$
+\hat\theta_{\rm LIN}=\frac{\sigma_\theta^2\,\mathbf s^\top\mathbf K_N^{-1}\mathbf X}{1+\sigma_\theta^2\mathcal I}
+=\underbrace{\frac{\sigma_\theta^2\mathcal I}{1+\sigma_\theta^2\mathcal I}}_{g}\cdot\underbrace{\frac{\mathbf s^\top\mathbf K_N^{-1}\mathbf X}{\mathcal I}}_{\hat\theta_{\rm ML}}
+=g\,\hat\theta_{\rm ML},
+$$ {#eq-shrink}
+
+where $g=\sigma_\theta^2\mathcal I/(1+\sigma_\theta^2\mathcal I)=\mathcal I/(\mathcal I+1/\sigma_\theta^2)$ lies strictly between $0$ and $1$. This holds for any $\mathbf K_N$, white or colored; white noise only turns the template $\mathbf K_N^{-1}\mathbf s$ into $\mathbf s$. Both estimators compute the same whitened correlation. ML scales it to be unbiased for every $\theta$; LMMSE, which treats $\theta$ as random with variance $\sigma_\theta^2$, shrinks the ML estimate toward the prior mean $0$.
+
+For a fixed $\theta$, $\hat\theta_{\rm LIN}=g\,\hat\theta_{\rm ML}$ has mean $g\theta$ and variance $g^2/\mathcal I$, which gives the following comparison.
+
+| | ML | LMMSE |
+|---|---|---|
+| Bias for a fixed $\theta$ | $0$ | $-(1-g)\,\theta$ |
+| Variance for a fixed $\theta$ | $1/\mathcal I$ | $g^2/\mathcal I$ |
+| MSE for a fixed $\theta$ | $1/\mathcal I$ | $(1-g)^2\theta^2+g^2/\mathcal I$ |
+| MSE averaged over $\theta$ | $1/\mathcal I$ | $1/(1/\sigma_\theta^2+\mathcal I)$ |
+
+: Bias, variance and MSE of the two estimators. {#tbl-compare}
+
+The last row follows by averaging the third over the prior. With $\mathbb E[\theta^2]=\sigma_\theta^2$, $1-g=1/(1+\sigma_\theta^2\mathcal I)$ and $g=\sigma_\theta^2\mathcal I/(1+\sigma_\theta^2\mathcal I)$,
+
+$$
+(1-g)^2\sigma_\theta^2+\frac{g^2}{\mathcal I}
+=\frac{\sigma_\theta^2+\sigma_\theta^4\,\mathcal I}{(1+\sigma_\theta^2\mathcal I)^2}
+=\frac{\sigma_\theta^2\,(1+\sigma_\theta^2\mathcal I)}{(1+\sigma_\theta^2\mathcal I)^2}
+=\frac{\sigma_\theta^2}{1+\sigma_\theta^2\mathcal I},
+$$
+
+which is @eq-lmmse-mse again. Averaged over the prior, LMMSE always wins, because $1/(1/\sigma_\theta^2+\mathcal I)<1/\mathcal I$.
+
+## Who wins for a fixed $\theta$ {#sec-crossover}
+
+LMMSE has the smaller MSE for a given $\theta$ when
+
+$$
+\begin{aligned}
+(1-g)^2\theta^2+\frac{g^2}{\mathcal I}<\frac1{\mathcal I}
+&\iff(1-g)^2\theta^2<\frac{(1-g)(1+g)}{\mathcal I}\\
+&\iff\theta^2<\frac{1+g}{1-g}\cdot\frac1{\mathcal I}.
+\end{aligned}
+$$
+
+The middle step uses $1-g^2=(1-g)(1+g)$, and the last divides by $(1-g)^2>0$. Since $1+g=(1+2\sigma_\theta^2\mathcal I)/(1+\sigma_\theta^2\mathcal I)$ and $1-g=1/(1+\sigma_\theta^2\mathcal I)$, the ratio is $(1+g)/(1-g)=1+2\sigma_\theta^2\mathcal I$, and
+
+$$
+\text{LMMSE beats ML for a fixed }\theta
+\iff
+\theta^2<\frac1{\mathcal I}+2\sigma_\theta^2 .
+$$ {#eq-crossover}
+
+For amplitudes of the size the prior expects, shrinkage helps; for atypically large $|\theta|$ the bias $-(1-g)\theta$ dominates and ML wins (@fig-fixed-theta). The Bayesian MSE averages over the prior, which puts most of its weight where LMMSE wins.
+
+```{python}
+#| label: fig-fixed-theta
+#| fig-cap: "MSE for a fixed amplitude $\\theta$ in the running example ($\\mathcal I=2.5$, $\\sigma_\\theta^2=1$, $g=5/7$). ML has the same error $0.4$ for every $\\theta$. LMMSE is better inside $\\theta^2<2.4$ (shaded) and worse outside, where its shrinkage bias dominates. The dotted line is its error averaged over the prior (gray curve, scaled), $2/7$."
+I, st2 = 2.5, 1.0
+g = I/(I + 1/st2)
+th = np.linspace(-3, 3, 601)
+mse_lin = (1 - g)**2*th**2 + g**2/I
+tc = np.sqrt(1/I + 2*st2)
+fig, ax = plt.subplots(figsize=(7.4, 3.9))
+ax.fill_between(th, 0, 1.2, where=np.abs(th) < tc, color="tab:blue", alpha=0.06, lw=0)
+ax.plot(th, mse_lin, color="tab:blue", lw=2, label=r"LMMSE: $(1-g)^2\theta^2+g^2/\mathcal{I}$")
+ax.axhline(1/I, color="tab:red", lw=1.8, ls="--", label=r"ML: $1/\mathcal{I}=0.4$")
+ax.axhline(1/(1/st2 + I), color="tab:blue", lw=1, ls=":",
+           label=r"LMMSE averaged over $\theta$: $2/7$")
+for x in (-tc, tc):
+    ax.axvline(x, color="0.5", lw=0.8)
+ax.text(0, 0.95, "LMMSE better", ha="center", fontsize=9, color="tab:blue")
+ax.text(2.45, 0.95, "ML better", ha="center", fontsize=9, color="tab:red")
+ax.text(-2.45, 0.95, "ML better", ha="center", fontsize=9, color="tab:red")
+pdf = np.exp(-th**2/(2*st2))/np.sqrt(2*np.pi*st2)
+ax.plot(th, 0.45*pdf/pdf.max(), color="0.55", lw=1.2, label=r"prior density of $\theta$ (scaled)")
+ax.set_xlim(-3, 3)
+ax.set_ylim(0, 1.05)
+ax.set_xlabel(r"true amplitude $\theta$")
+ax.set_ylabel(r"MSE for this $\theta$")
+ax.legend(frameon=False, fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2)
+ax.spines[["top", "right"]].set_visible(False)
+plt.tight_layout()
+plt.show()
+```
+
+::: {.callout-tip}
+## Numbers (running example)
+With $g=5/7$, the LMMSE error for a fixed $\theta$ is $\frac{4}{49}\theta^2+\frac{10}{49}$: $0.204$ at $\theta=0$, $0.286$ at $\theta=1$ and $0.531$ at $\theta=2$, against $0.4$ for ML. The crossover is at $\theta^2=0.4+2=2.4$, i.e. $|\theta|\approx1.55$, an interval that holds about $88\%$ of the prior probability.
+:::
+
+## LMMSE sits exactly on the bias-aware bound {#sec-on-bound}
+
+For a fixed $\theta$, the LMMSE estimator has bias $b(\theta)=-(1-g)\theta$, so $b'(\theta)=-(1-g)$ and $1+b'=g$. With $F=\mathcal I$, the bias-aware bound @eq-biascrb-scalar reads
+
+$$
+b^2+\frac{(1+b')^2}{\mathcal I}=(1-g)^2\theta^2+\frac{g^2}{\mathcal I},
+$$
+
+exactly the MSE in @tbl-compare. Among all estimators with this bias function, LMMSE is efficient. It also satisfies the efficiency identity @eq-eff, because
+
+$$
+F\,G^{-1}\big(\hat\theta_{\rm LIN}-\theta-b\big)=\frac{\mathcal I}{g}\big(g\,\hat\theta_{\rm ML}-\theta+(1-g)\theta\big)=\mathcal I\,\big(\hat\theta_{\rm ML}-\theta\big),
+$$
+
+which is the score (Step 7 of @sec-ml-amp). And @eq-eff-ml gives back the estimator itself: $\hat\theta_{\rm ML}+b(\hat\theta_{\rm ML})=\hat\theta_{\rm ML}-(1-g)\hat\theta_{\rm ML}=g\,\hat\theta_{\rm ML}$.
+
+::: {.callout-note}
+## Intuition: what the bias buys
+The unbiased CRB $1/\mathcal I$ is not a floor for biased estimators. Shrinking by $g$ multiplies the variance by $g^2<1$ and adds a squared bias $(1-g)^2\theta^2$, and the bias-aware bound accounts for both terms exactly. Whether the trade pays off depends on $\theta$ (@eq-crossover). That is why choosing $g$ requires knowing the typical size of $\theta$, which is exactly what the prior variance provides (@sec-ex-shrink).
+:::
+
+## Limits {#sec-limits}
+
+- No prior information ($\sigma_\theta^2\to\infty$) or high SNR ($\mathcal I\to\infty$): $g\to1$ and LMMSE becomes ML.
+- Low SNR ($\sigma_\theta^2\mathcal I\ll1$): $g\approx\sigma_\theta^2\mathcal I$, the estimate collapses toward $0$, and its MSE approaches $\sigma_\theta^2$.
+- Jointly Gaussian $\theta$ and $\mathbf N$: the LMMSE estimator is the MMSE estimator, the best of all estimators in the Bayesian sense.
+
+## A Monte Carlo check {#sec-mc}
+
+@tbl-mc checks the formulas by simulation, for the running example and for the same DC problem in correlated noise with $K_N(k,\ell)=\sigma_N^2\rho^{|k-\ell|}$ and $\rho=0.5$, where $\mathcal I=1$ (@sec-ex-ar1). In the correlated case the plain sample mean ignores the correlation and is slightly worse than the ML estimator with template $\mathbf K_N^{-1}\mathbf s$.
+
+```{python}
+#| label: tbl-mc
+#| tbl-cap: "Monte Carlo check with 200,000 trials per row ($L=10$, $\\sigma_N^2=4$, $\\sigma_\\theta^2=1$). The ML variances are computed at $\\theta=1$; the Bayesian MSEs draw $\\theta$ from $\\mathcal N(0,1)$."
+#| output: asis
+rng = np.random.default_rng(11)
+L, sN2, st2, R = 10, 4.0, 1.0, 200_000
+s = np.ones(L)
+
+def run(K, label):
+    C = np.linalg.cholesky(K)
+    w = np.linalg.solve(K, s)
+    I = s @ w
+    g = I/(I + 1/st2)
+    rows = []
+    X = 1.0*s + rng.standard_normal((R, L)) @ C.T
+    ml = X @ w / I
+    rows.append((label, r"variance of $\hat\theta_{\rm ML}$", r"$1/\mathcal{I}$", 1/I, ml.var()))
+    if label == "correlated":
+        rows.append((label, r"variance of the sample mean $\bar X$",
+                     r"$\mathbf{1}^\top\mathbf{K}_N\mathbf{1}/L^2$", s @ K @ s / L**2, X.mean(1).var()))
+    th = rng.normal(0, np.sqrt(st2), R)
+    X = th[:, None]*s + rng.standard_normal((R, L)) @ C.T
+    lin = g*(X @ w / I)
+    rows.append((label, r"MSE of $\hat\theta_{\rm LIN}$, $\theta$ random",
+                 r"$1/(1/\sigma_\theta^2+\mathcal{I})$", 1/(1/st2 + I), np.mean((lin - th)**2)))
+    if label == "white":
+        X = 2.0*s + rng.standard_normal((R, L)) @ C.T
+        lin = g*(X @ w / I)
+        rows.append((label, r"mean of $\hat\theta_{\rm LIN}$ given $\theta=2$",
+                     r"$g\theta$", 2*g, lin.mean()))
+    return rows
+
+idx = np.arange(L)
+rows = run(sN2*np.eye(L), "white") + run(sN2*0.5**np.abs(idx[:, None] - idx[None, :]), "correlated")
+lines = ["| Noise | Quantity | Formula | Theory | Simulation |", "|---|---|---|---|---|"]
+for r in rows:
+    lines.append(f"| {r[0]} | {r[1]} | {r[2]} | {r[3]:.4f} | {r[4]:.4f} |")
+print("\n".join(lines))
+```
+
+# Summary {#sec-summary}
+
+## Key results {#sec-key-results}
+
+| Result | Formula |
+|---|---|
+| Normal equations | $\sum_\ell h(\ell)\,\mathbb E[X(\ell)X(k)]=\mathbb E[\theta X(k)]$ for every $k$ |
+| Second moments | $\mathbf K_X=\sigma_\theta^2\mathbf s\mathbf s^\top+\mathbf K_N$, $\ \mathbb E[\theta\mathbf X]=\sigma_\theta^2\mathbf s$ |
+| LMMSE weights | $\mathbf h_{\rm LIN}=\dfrac{\sigma_\theta^2}{1+\sigma_\theta^2\mathcal I}\,\mathbf K_N^{-1}\mathbf s$ |
+| LMMSE error | $1/\mathbb E[\varepsilon^2]_{\min}=1/\sigma_\theta^2+\mathcal I$ |
+| White noise | $\mathbf h_{\rm LIN}=\dfrac{\sigma_\theta^2}{\sigma_N^2+\sigma_\theta^2\mathcal E}\,\mathbf s$, $\ $ MSE $=\dfrac{\sigma_\theta^2\sigma_N^2}{\sigma_N^2+\sigma_\theta^2\mathcal E}$ |
+| Gaussian score | $\mathbf u=\mathbf J^\top\mathbf K_N^{-1}\big[\mathbf X-\mathbf s(\boldsymbol\theta)\big]$ |
+| Fisher information | $\mathbf F=\mathbf J^\top\mathbf K_N^{-1}\mathbf J$ |
+| Bias-aware CRB | $\mathbf M\succeq\mathbf b\mathbf b^\top+\mathbf G\mathbf F^{-1}\mathbf G^\top$ |
+| Efficiency condition | $\mathbf u=\mathbf F\mathbf G^{-1}\big(\hat{\boldsymbol\theta}-\boldsymbol\theta-\mathbf b\big)$ |
+| ML amplitude | $\hat\theta_{\rm ML}=\mathbf s^\top\mathbf K_N^{-1}\mathbf x/\mathcal I$, variance $1/\mathcal I$ (efficient) |
+| Shrinkage | $\hat\theta_{\rm LIN}=g\,\hat\theta_{\rm ML}$, $\ g=\mathcal I/(\mathcal I+1/\sigma_\theta^2)$ |
+| Fixed-$\theta$ comparison | LMMSE better iff $\theta^2<1/\mathcal I+2\sigma_\theta^2$ |
+
+: Key results. {#tbl-key}
+
+## Running-example numbers {#sec-numbers}
+
+| Quantity | Value |
+|---|---|
+| Fisher information $\mathcal I=\mathcal E/\sigma_N^2$ | $2.5$ |
+| ML estimate and its variance (the CRB) | $\bar x$, $\ 0.4$ |
+| Shrinkage factor $g$ | $5/7\approx0.714$ |
+| LMMSE weights and estimate | $1/14$ each, $\ \hat\theta_{\rm LIN}=\frac57\bar X$ |
+| LMMSE MSE averaged over $\theta$ | $2/7\approx0.286$ |
+| LMMSE MSE for $\theta=0,\,1,\,2$ | $0.204$, $0.286$, $0.531$ |
+| Fixed-$\theta$ crossover | $\theta^2<2.4$, about $88\%$ of the prior |
+
+: Numbers for the running example ($L=10$, $\sigma_N^2=4$, $\sigma_\theta^2=1$, $\mathbf s=\mathbf 1$). {#tbl-numbers}
+
+## Pitfalls {#sec-pitfalls}
+
+1. **The template is forced, not assumed.** The normal equations say $\mathbf K_N\mathbf h\propto\mathbf s$, so every solution is a multiple of $\mathbf K_N^{-1}\mathbf s$.
+2. **$\mathbf s$ versus $\mathbf s^\top\mathbf s$.** The vector is the shape; the scalar is the energy, set to $1$ by convention. They never cancel.
+3. **$\mathcal I$ is not an SNR.** It has units of $1/\text{amplitude}^2$; the SNR is $\sigma_\theta^2\mathcal I$.
+4. **Direction of the MSE curve.** The LMMSE error rises with the noise variance, up to $\sigma_\theta^2$, and falls with the SNR.
+5. **Two meanings of unbiased.** Averaged over $\theta$, LMMSE is unbiased; for a fixed $\theta$ it is biased toward $0$ unless $g=1$.
+6. **Shrinkage does not need white noise.** $\hat\theta_{\rm LIN}=g\,\hat\theta_{\rm ML}$ holds for any $\mathbf K_N$.
+7. **White is not Gaussian, and not independent.** It is a statement about the covariance only.
+8. **The efficiency identity is a condition, not a construction.** It defines an estimator only if $\boldsymbol\theta$ cancels; for unbiased estimators this requires a signal that is affine in the parameters.
+9. **Variance versus bound.** The variance of a linear estimator needs only the covariance of the noise; the CRB needs its density.
+
+# Exercises {#sec-exercises}
+
+## A nonzero prior mean {#sec-ex-mean}
+
+Let $\theta$ have mean $\mu_\theta$ and variance $\sigma_\theta^2$, independent of the zero-mean noise, and allow an affine estimator $\hat\theta=c+\mathbf h^\top\mathbf X$.
+
+**(a)** For a fixed $\mathbf h$, find the best constant $c$.
+
+**(b)** Show that the best $\mathbf h$ is $\mathbf h_{\rm LIN}$ of @eq-hlin, so that $\hat\theta=\mu_\theta+\mathbf h_{\rm LIN}^\top(\mathbf X-\mu_\theta\mathbf s)$.
+
+**(c)** What is the MSE, and toward what does the estimator shrink?
+
+::: {.callout-note collapse="true"}
+## Solution
+
+**(a)** $\mathbb E[\mathbf X]=\mu_\theta\mathbf s$. Split the error into a constant and a zero-mean part:
+
+$$
+\hat\theta-\theta=\big(c+\mathbf h^\top\mathbb E[\mathbf X]-\mu_\theta\big)+\Big(\mathbf h^\top\big(\mathbf X-\mathbb E[\mathbf X]\big)-(\theta-\mu_\theta)\Big).
+$$
+
+The MSE is the variance of the second bracket plus the square of the first, so the best constant makes the first bracket zero: $c=\mu_\theta-\mathbf h^\top\mathbb E[\mathbf X]=\mu_\theta\big(1-\mathbf h^\top\mathbf s\big)$.
+
+**(b)** With this $c$, $\hat\theta-\theta=\mathbf h^\top\tilde{\mathbf X}-\tilde\theta$, where $\tilde\theta=\theta-\mu_\theta$ and $\tilde{\mathbf X}=\mathbf X-\mu_\theta\mathbf s=\tilde\theta\,\mathbf s+\mathbf N$. This is the zero-mean problem of @sec-model with the same $\sigma_\theta^2$ and $\mathbf K_N$, so the best $\mathbf h$ is $\mathbf h_{\rm LIN}$ and $\hat\theta=c+\mathbf h_{\rm LIN}^\top\mathbf X=\mu_\theta+\mathbf h_{\rm LIN}^\top(\mathbf X-\mu_\theta\mathbf s)$.
+
+**(c)** The MSE is unchanged, $\sigma_\theta^2/(1+\sigma_\theta^2\mathcal I)$. Using @eq-shrink on the centered data, $\hat\theta=\mu_\theta+g\big(\hat\theta_{\rm ML}-\mu_\theta\big)$: the estimate now shrinks toward the prior mean $\mu_\theta$ instead of $0$.
+:::
+
+## Two samples and a noise reference {#sec-ex-two}
+
+Let $\mathbf s=(1,0)^\top$, $\mathbf K_N=\sigma_N^2\begin{bmatrix}1&\rho\\ \rho&1\end{bmatrix}$ with $|\rho|<1$, and $\theta$ random with mean $0$ and variance $\sigma_\theta^2$.
+
+**(a)** Find $\mathcal I$ and $\hat\theta_{\rm LIN}$.
+
+**(b)** Evaluate the LMMSE MSE for $\sigma_N^2=4$, $\sigma_\theta^2=1$ and $\rho=0,\,0.5,\,0.8$. What happens as $|\rho|\to1$?
+
+::: {.callout-note collapse="true"}
+## Solution
+
+**(a)** From @sec-white-weights, $\mathbf K_N^{-1}\mathbf s=\frac{1}{\sigma_N^2(1-\rho^2)}(1,-\rho)^\top$, so $\mathcal I=\mathbf s^\top\mathbf K_N^{-1}\mathbf s=\frac{1}{\sigma_N^2(1-\rho^2)}$. By @eq-hlin,
+
+$$
+\hat\theta_{\rm LIN}=\frac{\sigma_\theta^2}{1+\sigma_\theta^2\mathcal I}\cdot\frac{X(0)-\rho X(1)}{\sigma_N^2(1-\rho^2)}=\frac{\sigma_\theta^2}{\sigma_N^2(1-\rho^2)+\sigma_\theta^2}\,\big(X(0)-\rho X(1)\big).
+$$
+
+**(b)** The MSE is $1/(1/\sigma_\theta^2+\mathcal I)=1/\big(1+1/(4(1-\rho^2))\big)$: $0.800$ for $\rho=0$, $0.750$ for $\rho=0.5$, and $0.590$ for $\rho=0.8$. As $|\rho|\to1$, $\mathcal I\to\infty$ and the MSE goes to $0$. The noise in $X(0)$ becomes perfectly predictable from $X(1)$ and can be cancelled, even though $X(1)$ contains no signal. With white noise ($\rho=0$), $X(1)$ is useless.
+:::
+
+## A DC level in correlated noise {#sec-ex-ar1}
+
+Let $X(\ell)=\theta+N(\ell)$, $\ell=0,\dots,L-1$, with $K_N(k,\ell)=\sigma_N^2\rho^{|k-\ell|}$ and $|\rho|<1$. The inverse covariance is tridiagonal:
+
+$$
+\mathbf K_N^{-1}=\frac{1}{\sigma_N^2(1-\rho^2)}
+\begin{bmatrix}
+1&-\rho&&&\\
+-\rho&1+\rho^2&-\rho&&\\
+&\ddots&\ddots&\ddots&\\
+&&-\rho&1+\rho^2&-\rho\\
+&&&-\rho&1
+\end{bmatrix}.
+$$
+
+**(a)** Find the ML template $\mathbf K_N^{-1}\mathbf 1$ and $\mathcal I$.
+
+**(b)** Evaluate $\mathcal I$ for $L=10$, $\sigma_N^2=4$ and $\rho=\pm0.5$, and compare with white noise.
+
+**(c)** Why does positive correlation hurt here, and negative correlation help?
+
+::: {.callout-note collapse="true"}
+## Solution
+
+**(a)** $\mathbf K_N^{-1}\mathbf 1$ is the vector of row sums. The first and last rows sum to $\frac{1-\rho}{\sigma_N^2(1-\rho^2)}=\frac{1}{\sigma_N^2(1+\rho)}$, and each interior row sums to $\frac{1+\rho^2-2\rho}{\sigma_N^2(1-\rho^2)}=\frac{1-\rho}{\sigma_N^2(1+\rho)}$. So
+
+$$
+\mathbf K_N^{-1}\mathbf 1=\frac{1}{\sigma_N^2(1+\rho)}\big[\,1,\ 1-\rho,\ \dots,\ 1-\rho,\ 1\,\big]^\top,
+\qquad
+\mathcal I=\mathbf 1^\top\mathbf K_N^{-1}\mathbf 1=\frac{2+(L-2)(1-\rho)}{\sigma_N^2(1+\rho)}.
+$$
+
+For $\rho>0$ the two end samples get more weight than the interior ones, because each interior sample is partly redundant with its neighbours.
+
+**(b)** For $\rho=0.5$: $\mathcal I=(2+8\cdot0.5)/(4\cdot1.5)=1$, so the CRB is $1$. For $\rho=-0.5$: $\mathcal I=(2+8\cdot1.5)/(4\cdot0.5)=7$, so the CRB is $1/7\approx0.143$. White noise gives $\mathcal I=2.5$ and a CRB of $0.4$.
+
+**(c)** As $L\to\infty$, $\mathcal I/L\to\frac{1-\rho}{\sigma_N^2(1+\rho)}=1/S_N(e^{j0})$, where $S_N(e^{j0})=\sum_m\sigma_N^2\rho^{|m|}=\sigma_N^2\frac{1+\rho}{1-\rho}$ is the noise power spectral density at zero frequency. A DC signal lives at zero frequency, so what matters is the noise power there. With $\rho>0$ the noise varies slowly and concentrates its power near DC: it looks like the signal and cannot be averaged away. With $\rho<0$ it alternates in sign and its power sits at high frequencies, away from the signal. For white noise, $S_N=\sigma_N^2$ and $\mathcal I=L/\sigma_N^2$, as before.
+:::
+
+## Two amplitudes {#sec-ex-two-amp}
+
+Observe $\mathbf X=A_1\mathbf c_1+A_2\mathbf c_2+\mathbf N=\mathbf H\mathbf A+\mathbf N$ with known, linearly independent carriers $\mathbf c_1,\mathbf c_2$, $\mathbf H=[\mathbf c_1\ \mathbf c_2]$, $\mathbf N\sim\mathcal N(\mathbf 0,\mathbf K_N)$, and unknown constants $\mathbf A=(A_1,A_2)^\top$.
+
+**(a)** Find $\hat{\mathbf A}_{\rm ML}$.
+
+**(b)** Show that it is unbiased and efficient.
+
+**(c)** When are the errors of $\hat A_1$ and $\hat A_2$ uncorrelated?
+
+::: {.callout-note collapse="true"}
+## Solution
+
+**(a)** The model is linear with $\mathbf J=\mathbf H$, so @eq-ml-eq reads $\mathbf H^\top\mathbf K_N^{-1}(\mathbf X-\mathbf H\hat{\mathbf A})=\mathbf 0$, which gives $\hat{\mathbf A}_{\rm ML}=(\mathbf H^\top\mathbf K_N^{-1}\mathbf H)^{-1}\mathbf H^\top\mathbf K_N^{-1}\mathbf X$, as in @eq-wls. The inverse exists because the carriers are linearly independent and $\mathbf K_N^{-1}\succ0$.
+
+**(b)** Substituting $\mathbf X=\mathbf H\mathbf A+\mathbf N$ gives $\hat{\mathbf A}_{\rm ML}-\mathbf A=(\mathbf H^\top\mathbf K_N^{-1}\mathbf H)^{-1}\mathbf H^\top\mathbf K_N^{-1}\mathbf N$, which has zero mean. Its covariance is
+
+$$
+(\mathbf H^\top\mathbf K_N^{-1}\mathbf H)^{-1}\mathbf H^\top\mathbf K_N^{-1}\,\mathbf K_N\,\mathbf K_N^{-1}\mathbf H\,(\mathbf H^\top\mathbf K_N^{-1}\mathbf H)^{-1}=(\mathbf H^\top\mathbf K_N^{-1}\mathbf H)^{-1}=\mathbf F^{-1},
+$$
+
+so the estimator is efficient.
+
+**(c)** The errors are uncorrelated iff $\mathbf F^{-1}$ is diagonal, i.e. iff $\mathbf F$ is diagonal: $\mathbf c_1^\top\mathbf K_N^{-1}\mathbf c_2=0$. This is orthogonality in the noise-weighted inner product; for white noise it is ordinary orthogonality, $\mathbf c_1\perp\mathbf c_2$. Each variance is then $1/(\mathbf c_i^\top\mathbf K_N^{-1}\mathbf c_i)$, as if the other amplitude were known. Otherwise $[\mathbf F^{-1}]_{ii}=F_{jj}/(F_{11}F_{22}-F_{12}^2)>1/F_{ii}$ ($j\ne i$), and the overlap between the carriers costs accuracy.
+:::
+
+## Efficiency needs an affine signal {#sec-ex-affine}
+
+Let $\theta$ be a scalar and $\mathbf X\sim\mathcal N\big(\mathbf s(\theta),\mathbf K_N\big)$ with $\mathbf s'(\theta)\ne\mathbf 0$. Suppose an unbiased estimator $\hat\theta(\mathbf X)$ is efficient for every $\theta$.
+
+**(a)** Use @eq-eff-gauss to write $\hat\theta(\mathbf X)$ explicitly.
+
+**(b)** Show that the signal must be affine: $\mathbf s(\theta)=\theta\,\mathbf a+\mathbf d$ for constant vectors $\mathbf a$ and $\mathbf d$.
+
+**(c)** What does this imply for estimating a time delay?
+
+::: {.callout-note collapse="true"}
+## Solution
+
+**(a)** With $b=0$, $G=1$, $\mathbf J(\theta)=\mathbf s'(\theta)$ (an $L\times1$ vector) and $F(\theta)=\mathbf s'(\theta)^\top\mathbf K_N^{-1}\mathbf s'(\theta)$, @eq-eff-gauss gives, for every $\theta$,
+
+$$
+\hat\theta(\mathbf X)=\theta+\frac{\mathbf s'(\theta)^\top\mathbf K_N^{-1}\big[\mathbf X-\mathbf s(\theta)\big]}{F(\theta)}.
+$$
+
+**(b)** The left side does not depend on $\theta$, so neither does its gradient with respect to $\mathbf X$: $\nabla_{\mathbf X}\hat\theta=\mathbf K_N^{-1}\mathbf s'(\theta)/F(\theta)=\mathbf q$, a constant vector. Hence $\mathbf s'(\theta)=F(\theta)\,\mathbf K_N\mathbf q$. Substituting into the definition of $F$,
+
+$$
+F(\theta)=\mathbf s'^\top\mathbf K_N^{-1}\mathbf s'=F(\theta)^2\,\mathbf q^\top\mathbf K_N\mathbf q
+\quad\Longrightarrow\quad
+F(\theta)=\frac{1}{\mathbf q^\top\mathbf K_N\mathbf q},
+$$
+
+a constant. Then $\mathbf s'(\theta)=\mathbf K_N\mathbf q/(\mathbf q^\top\mathbf K_N\mathbf q)\equiv\mathbf a$ is constant too, and integrating gives $\mathbf s(\theta)=\theta\,\mathbf a+\mathbf d$. Conversely, for an affine signal the estimator @eq-wls applied to $\mathbf X-\mathbf d$ is efficient.
+
+**(c)** A delayed pulse $s(\ell-\theta)$ depends nonlinearly on $\theta$, so no unbiased estimator of a delay attains the CRB for any finite $L$. The bound describes the ML estimator only asymptotically, at high SNR or for large $L$.
+:::
+
+## Where the shrinkage factor comes from {#sec-ex-shrink}
+
+In the amplitude model with $\theta$ fixed, consider the scaled estimators $\hat\theta_c=c\,\hat\theta_{\rm ML}$ for a constant $c$.
+
+**(a)** Find the bias, variance and MSE of $\hat\theta_c$, and show that the MSE equals the bias-aware bound for its bias.
+
+**(b)** Find the $c$ that minimizes the MSE for a given $\theta$. Why is the result not an estimator?
+
+**(c)** Minimize instead the MSE averaged over a prior with $\mathbb E[\theta^2]=\sigma_\theta^2$, and compare with $g$.
+
+::: {.callout-note collapse="true"}
+## Solution
+
+**(a)** The bias is $b(\theta)=(c-1)\theta$, the variance is $c^2/\mathcal I$, and the MSE is $(1-c)^2\theta^2+c^2/\mathcal I$. Since $1+b'=c$, the bias-aware bound $b^2+(1+b')^2/\mathcal I$ is the same expression: every $\hat\theta_c$ is efficient for its own bias.
+
+**(b)** Setting the derivative with respect to $c$ to zero,
+
+$$
+-2(1-c)\,\theta^2+\frac{2c}{\mathcal I}=0
+\quad\Longrightarrow\quad
+c^\star(\theta)=\frac{\theta^2}{\theta^2+1/\mathcal I}.
+$$
+
+It depends on the unknown $\theta$, so $c^\star(\theta)\,\hat\theta_{\rm ML}$ cannot be computed from the data.
+
+**(c)** The averaged MSE is $(1-c)^2\sigma_\theta^2+c^2/\mathcal I$, the same expression with $\theta^2$ replaced by $\sigma_\theta^2$, so its minimizer is $c=\sigma_\theta^2/(\sigma_\theta^2+1/\mathcal I)=\mathcal I/(\mathcal I+1/\sigma_\theta^2)=g$. The LMMSE estimator is the best shrinkage of the ML estimate once the unknown $\theta^2$ is replaced by its prior average. This is the precise sense in which shrinking requires prior knowledge.
+:::
