@@ -10,7 +10,812 @@
 <atom:link href="https://dreamian.github.io/study/index.xml" rel="self" type="application/rss+xml"/>
 <description></description>
 <generator>quarto-1.10.19</generator>
-<lastBuildDate>Wed, 09 Dec 2026 15:00:00 GMT</lastBuildDate>
+<lastBuildDate>Thu, 10 Dec 2026 15:00:00 GMT</lastBuildDate>
+<item>
+  <title>Waveform Estimation I: Linear MMSE Waveform Estimators and the FIR Wiener Filter</title>
+  <link>https://dreamian.github.io/study/communication/random-signal-theory/12-linear-waveform-estimation-wiener.html</link>
+  <description><![CDATA[ 
+
+
+
+
+<p>A parameter estimator returns a few numbers. Here the unknown is a whole waveform: we observe a noisy sequence and want the clean signal value at some moment, again and again as new samples arrive. This note builds the optimal <em>linear</em> solution, in the mean-square sense, from the ground up:</p>
+<ol type="1">
+<li>set up the problem: observation window, target time, and the three regimes;</li>
+<li>recall how a linear filter turns inputs into outputs (superposition and convolution);</li>
+<li>derive the optimal weights from the orthogonality principle (the Wiener–Hopf equation) and their error;</li>
+<li>add stationarity to obtain the Wiener filter, and solve the finite-length case as a Toeplitz system;</li>
+<li>work a complete example with an AR(1) signal.</li>
+</ol>
+<section id="sec-problem" class="level1" data-number="1">
+<h1 data-number="1"><span class="header-section-number">1</span> The problem: estimating a waveform</h1>
+<p>Without prior information the task is impossible: if nothing is known about either the signal or the noise, nothing separates one from the other. What makes it possible is prior knowledge of their second-order statistics (means and covariances), and the quality of the result depends on how accurate that knowledge is.</p>
+<section id="window-target-and-offset" class="level2" data-number="1.1">
+<h2 data-number="1.1" class="anchored" data-anchor-id="window-target-and-offset"><span class="header-section-number">1.1</span> Window, target, and offset</h2>
+<p>We observe <img src="https://latex.codecogs.com/png.latex?X(%5Cell)"> for <img src="https://latex.codecogs.com/png.latex?%5Cell%5Cin%5BL_i,L_f%5D"> and want the signal value at time <img src="https://latex.codecogs.com/png.latex?L_f+%5Cell_e">.</p>
+<div id="tbl-notation" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-notation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Window and target notation
+</figcaption>
+<div aria-describedby="tbl-notation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Symbol</th>
+<th>Read as</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?L_i"></td>
+<td>initial</td>
+<td>time of the first (oldest) available sample</td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?L_f"></td>
+<td>final</td>
+<td>time of the most recent sample; the estimate is produced at this time</td>
+</tr>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cell_e"></td>
+<td>estimation offset</td>
+<td>position of the target relative to <img src="https://latex.codecogs.com/png.latex?L_f">: the target is <img src="https://latex.codecogs.com/png.latex?S(L_f+%5Cell_e)"></td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?L=L_f-L_i+1"></td>
+<td>window length</td>
+<td>number of samples the estimator uses</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><img src="https://latex.codecogs.com/png.latex?L_i"> and <img src="https://latex.codecogs.com/png.latex?L_f"> are absolute times; <img src="https://latex.codecogs.com/png.latex?%5Cell_e"> is a relative offset and may be negative. For example, with <img src="https://latex.codecogs.com/png.latex?L_f=10"> and <img src="https://latex.codecogs.com/png.latex?L=5"> we have <img src="https://latex.codecogs.com/png.latex?L_i=6">, and the data are <img src="https://latex.codecogs.com/png.latex?X(6),%5Cdots,X(10)">.</p>
+</section>
+<section id="three-regimes" class="level2" data-number="1.2">
+<h2 data-number="1.2" class="anchored" data-anchor-id="three-regimes"><span class="header-section-number">1.2</span> Three regimes</h2>
+<div id="tbl-regimes" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-regimes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: The three regimes, classified by <img src="https://latex.codecogs.com/png.latex?%5Cell_e">
+</figcaption>
+<div aria-describedby="tbl-regimes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th><img src="https://latex.codecogs.com/png.latex?%5Cell_e"></th>
+<th>Regime</th>
+<th>Target in the example</th>
+<th>Character</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cell_e%3C0"></td>
+<td>interpolation (smoothing)</td>
+<td><img src="https://latex.codecogs.com/png.latex?%5Cell_e=-2">: <img src="https://latex.codecogs.com/png.latex?S(8)"></td>
+<td>samples on both sides of the target; the estimate comes out late</td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cell_e=0"></td>
+<td>filtering</td>
+<td><img src="https://latex.codecogs.com/png.latex?S(10)"></td>
+<td>removes noise from the newest value in real time</td>
+</tr>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cell_e%3E0"></td>
+<td>prediction</td>
+<td><img src="https://latex.codecogs.com/png.latex?%5Cell_e=+1">: <img src="https://latex.codecogs.com/png.latex?S(11)"></td>
+<td>the target has not happened yet; typically the largest error</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div id="cell-fig-regimes" class="cell" data-execution_count="2">
+<div class="cell-output cell-output-display">
+<div id="fig-regimes" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-regimes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://dreamian.github.io/study/communication/random-signal-theory/12-linear-waveform-estimation-wiener_files/figure-html/fig-regimes-output-1.png" width="720" height="307" class="figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-regimes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: The three regimes for the window <img src="https://latex.codecogs.com/png.latex?%5BL_i,%20L_f%5D%20=%20%5B6,%2010%5D">. The estimate is always produced at the output time <img src="https://latex.codecogs.com/png.latex?L_f">; the offset <img src="https://latex.codecogs.com/png.latex?%5Cell_e"> only moves the target.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<div class="callout callout-style-default callout-tip callout-titled" title="Intuition: output time is not target time">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Intuition: output time is not target time
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>The estimator always produces its number at time <img src="https://latex.codecogs.com/png.latex?L_f">, because samples after <img src="https://latex.codecogs.com/png.latex?L_f"> have not arrived yet. The offset <img src="https://latex.codecogs.com/png.latex?%5Cell_e"> only says which signal value that number stands for.</p>
+<ul>
+<li>Smoothing waits: it reports on <img src="https://latex.codecogs.com/png.latex?S(L_f-2)"> two steps late, and in exchange it uses two samples taken after the target.</li>
+<li>Prediction commits early: it reports on <img src="https://latex.codecogs.com/png.latex?S(L_f+1)"> before that value occurs.</li>
+</ul>
+<p>As time goes on, the window slides (<img src="https://latex.codecogs.com/png.latex?L_i"> and <img src="https://latex.codecogs.com/png.latex?L_f"> both advance by one) while <img src="https://latex.codecogs.com/png.latex?%5Cell_e"> stays fixed. This is what will let one filter be reused at every time step.</p>
+</div>
+</div>
+</section>
+</section>
+<section id="sec-model" class="level1" data-number="2">
+<h1 data-number="2"><span class="header-section-number">2</span> Observation model and filters with two time indices</h1>
+<section id="observation-model" class="level2" data-number="2.1">
+<h2 data-number="2.1" class="anchored" data-anchor-id="observation-model"><span class="header-section-number">2.1</span> Observation model</h2>
+<p><span id="eq-model"><img src="https://latex.codecogs.com/png.latex?%0AX(%5Cell)=%5Ctilde%20S(%5Cell)+N(%5Cell)%0A%5Ctag%7B1%7D"></span></p>
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?S(%5Cell)">: the signal we want to estimate.</li>
+<li><img src="https://latex.codecogs.com/png.latex?%5Ctilde%20S(%5Cell)">: the signal component actually present in the data. It is related to <img src="https://latex.codecogs.com/png.latex?S"> but need not equal it. In a two-path channel, for instance, <img src="https://latex.codecogs.com/png.latex?%5Ctilde%20S(%5Cell)=S(%5Cell)+0.8%5C,S(%5Cell-1)">: each symbol leaks into the next one (inter-symbol interference), so the data carry a filtered version of <img src="https://latex.codecogs.com/png.latex?S">.</li>
+<li><img src="https://latex.codecogs.com/png.latex?N(%5Cell)">: noise.</li>
+</ul>
+<p>All three are zero-mean random sequences, and the noise is statistically independent of the signal. In particular, <img src="https://latex.codecogs.com/png.latex?E%5BS(%5Cell)N(k)%5D=E%5B%5Ctilde%20S(%5Cell)N(k)%5D=0"> for all <img src="https://latex.codecogs.com/png.latex?%5Cell"> and <img src="https://latex.codecogs.com/png.latex?k">.</p>
+<p>The optimal linear filter can be time-invariant (Wiener filter), time-varying (Kalman filter), or data-dependent (adaptive filter). Which one fits depends on how the signal and noise statistics behave and how well they are known. We first derive the general solution and then specialize to the Wiener filter.</p>
+</section>
+<section id="a-filter-with-two-time-indices" class="level2" data-number="2.2">
+<h2 data-number="2.2" class="anchored" data-anchor-id="a-filter-with-two-time-indices"><span class="header-section-number">2.2</span> A filter with two time indices</h2>
+<p>To allow time-varying filters, describe a linear filter by a unit-sample response with two arguments:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0Ah(%5Cell,k)=%5Ctext%7Boutput%20at%20time%20%7D%5Cell%5Ctext%7B%20when%20a%20unit%20sample%20is%20applied%20at%20time%20%7Dk%20.%0A"></p>
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?k"> is the input time: when the unit sample enters.</li>
+<li><img src="https://latex.codecogs.com/png.latex?%5Cell"> is the output time: when we look.</li>
+</ul>
+<p>The filter is time-invariant exactly when the response depends only on the elapsed time, <img src="https://latex.codecogs.com/png.latex?h(%5Cell,k)=h(%5Cell-k)">. Two causal examples (both responses are zero for <img src="https://latex.codecogs.com/png.latex?%5Cell%3Ck">):</p>
+<ul>
+<li>Time-varying: <img src="https://latex.codecogs.com/png.latex?h(%5Cell,k)=0.5%5E%7B%5C,%5Cell-k%7D"> if <img src="https://latex.codecogs.com/png.latex?k"> is even and <img src="https://latex.codecogs.com/png.latex?0.3%5E%7B%5C,%5Cell-k%7D"> if <img src="https://latex.codecogs.com/png.latex?k"> is odd. The decay rate depends on <em>when</em> the input arrived.</li>
+<li>Time-invariant: <img src="https://latex.codecogs.com/png.latex?h(%5Cell-k)=0.5%5E%7B%5C,%5Cell-k%7D%5C,u(%5Cell-k)">, with <img src="https://latex.codecogs.com/png.latex?u"> the unit step. Every response has the same shape; only its starting point moves.</li>
+</ul>
+<p>Think of how a body clears caffeine. If clearance is the same at 9 a.m. and at 9 p.m., the system is time-invariant. If it is slower at night, how a dose decays depends on when it was taken: that is a genuinely two-index <img src="https://latex.codecogs.com/png.latex?h(%5Cell,k)">.</p>
+</section>
+</section>
+<section id="sec-convolution" class="level1" data-number="3">
+<h1 data-number="3"><span class="header-section-number">3</span> From impulses to convolution</h1>
+<p>The estimator we are after is the output of a linear filter, so we first recall how a linear filter maps inputs to outputs.</p>
+<div class="callout callout-style-default callout-note callout-titled" title="Notation for this section">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Notation for this section
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?n">: output time; <img src="https://latex.codecogs.com/png.latex?k">: input time.</li>
+<li><img src="https://latex.codecogs.com/png.latex?%5Cdelta%5Bn%5D">: unit impulse, equal to <img src="https://latex.codecogs.com/png.latex?1"> at <img src="https://latex.codecogs.com/png.latex?n=0"> and <img src="https://latex.codecogs.com/png.latex?0"> elsewhere; <img src="https://latex.codecogs.com/png.latex?%5Cdelta%5Bn-k%5D"> is a single spike at <img src="https://latex.codecogs.com/png.latex?n=k">.</li>
+<li><img src="https://latex.codecogs.com/png.latex?x%5Bk%5D">: input value at time <img src="https://latex.codecogs.com/png.latex?k"> (a number); <img src="https://latex.codecogs.com/png.latex?y%5Bn%5D">: output at time <img src="https://latex.codecogs.com/png.latex?n">.</li>
+<li><img src="https://latex.codecogs.com/png.latex?h_k%5Bn%5D">: output at time <img src="https://latex.codecogs.com/png.latex?n"> for a unit impulse applied at time <img src="https://latex.codecogs.com/png.latex?k">; that is, <img src="https://latex.codecogs.com/png.latex?h_k%5Bn%5D=h(n,k)">.</li>
+</ul>
+</div>
+</div>
+<p><strong>Step 0: a signal is a sum of scaled impulses.</strong></p>
+<p><img src="https://latex.codecogs.com/png.latex?%0Ax%5Bn%5D=%5Csum_%7Bk=-%5Cinfty%7D%5E%7B%5Cinfty%7Dx%5Bk%5D%5C,%5Cdelta%5Bn-k%5D%0A"></p>
+<p>For a fixed <img src="https://latex.codecogs.com/png.latex?n">, <img src="https://latex.codecogs.com/png.latex?%5Cdelta%5Bn-k%5D"> is nonzero only when <img src="https://latex.codecogs.com/png.latex?k=n">, so the sum returns <img src="https://latex.codecogs.com/png.latex?x%5Bn%5D"> (the sifting property). For example, the unit step is <img src="https://latex.codecogs.com/png.latex?u%5Bn%5D=%5Csum_%7Bk%5Cge0%7D%5Cdelta%5Bn-k%5D">.</p>
+<p><strong>Step 1: know the response to each impulse.</strong> The response to <img src="https://latex.codecogs.com/png.latex?%5Cdelta%5Bn-k%5D"> is <img src="https://latex.codecogs.com/png.latex?h_k%5Bn%5D">. For a general linear system, the responses for different <img src="https://latex.codecogs.com/png.latex?k"> can have unrelated shapes.</p>
+<p><strong>Step 2: scale.</strong> <img src="https://latex.codecogs.com/png.latex?x%5Bk%5D%5C,%5Cdelta%5Bn-k%5D%5Cmapsto%20x%5Bk%5D%5C,h_k%5Bn%5D">. Reason: <img src="https://latex.codecogs.com/png.latex?x%5Bk%5D"> is a constant (it does not depend on <img src="https://latex.codecogs.com/png.latex?n">), and a linear system passes constants through (homogeneity).</p>
+<p><strong>Step 3: add.</strong> The input is a sum of scaled impulses, so by additivity the output is the sum of the scaled responses:</p>
+<p><span id="eq-superposition"><img src="https://latex.codecogs.com/png.latex?%0Ay%5Bn%5D=%5Csum_%7Bk=-%5Cinfty%7D%5E%7B%5Cinfty%7Dx%5Bk%5D%5C,h_k%5Bn%5D%0A%5Ctag%7B2%7D"></span></p>
+<p>The output at time <img src="https://latex.codecogs.com/png.latex?n"> adds, over every input time <img src="https://latex.codecogs.com/png.latex?k">, (how much went in at <img src="https://latex.codecogs.com/png.latex?k">) <img src="https://latex.codecogs.com/png.latex?%5Ctimes"> (how strongly an input from time <img src="https://latex.codecogs.com/png.latex?k"> is still felt at <img src="https://latex.codecogs.com/png.latex?n">). Consequently, the family <img src="https://latex.codecogs.com/png.latex?%5C%7Bh_k%5Bn%5D%5C%7D"> determines a linear system completely.</p>
+<p>A small example: each unit input is heard immediately and once more one step later at half strength, <img src="https://latex.codecogs.com/png.latex?h=%5B1,%5C,0.5%5D">, and the inputs are <img src="https://latex.codecogs.com/png.latex?x%5B0%5D=2">, <img src="https://latex.codecogs.com/png.latex?x%5B1%5D=4">. Each cell of the grid holds <img src="https://latex.codecogs.com/png.latex?x%5Bk%5D%5C,h_k%5Bn%5D">:</p>
+<div id="tbl-echo" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-echo-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: Superposition as a grid
+</figcaption>
+<div aria-describedby="tbl-echo-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th></th>
+<th><img src="https://latex.codecogs.com/png.latex?n=0"></th>
+<th><img src="https://latex.codecogs.com/png.latex?n=1"></th>
+<th><img src="https://latex.codecogs.com/png.latex?n=2"></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?k=0">: <img src="https://latex.codecogs.com/png.latex?%5C;2%5C,h%5Bn%5D"></td>
+<td>2</td>
+<td>1</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?k=1">: <img src="https://latex.codecogs.com/png.latex?%5C;4%5C,h%5Bn-1%5D"></td>
+<td>0</td>
+<td>4</td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?y%5Bn%5D"> (column sum)</td>
+<td><strong>2</strong></td>
+<td><strong>5</strong></td>
+<td><strong>2</strong></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<ul>
+<li>A <strong>row</strong> shows one input spreading out over time (the input’s view).</li>
+<li>A <strong>column</strong> shows one output collecting contributions from all inputs (the output’s view). Equation&nbsp;2 is the column sum.</li>
+</ul>
+<p><strong>Step 4: time invariance turns superposition into convolution.</strong> Time invariance means that delaying the input by <img src="https://latex.codecogs.com/png.latex?k"> only delays the output by <img src="https://latex.codecogs.com/png.latex?k">. Since <img src="https://latex.codecogs.com/png.latex?%5Cdelta%5Bn-k%5D"> is <img src="https://latex.codecogs.com/png.latex?%5Cdelta%5Bn%5D"> delayed by <img src="https://latex.codecogs.com/png.latex?k">,</p>
+<p><span id="eq-convolution"><img src="https://latex.codecogs.com/png.latex?%0Ah_k%5Bn%5D=h_0%5Bn-k%5D%5Cequiv%20h%5Bn-k%5D%0A%5Cquad%5CLongrightarrow%5Cquad%0Ay%5Bn%5D=%5Csum_%7Bk=-%5Cinfty%7D%5E%7B%5Cinfty%7Dx%5Bk%5D%5C,h%5Bn-k%5D=(x*h)%5Bn%5D.%0A%5Ctag%7B3%7D"></span></p>
+<ul>
+<li>One response per input time collapses into a single curve <img src="https://latex.codecogs.com/png.latex?h">. The weight now depends only on the elapsed time <img src="https://latex.codecogs.com/png.latex?n-k">, the <em>age</em> of the input.</li>
+<li>Substituting <img src="https://latex.codecogs.com/png.latex?m=n-k"> gives <img src="https://latex.codecogs.com/png.latex?y%5Bn%5D=%5Csum_m%20h%5Bm%5D%5C,x%5Bn-m%5D">: <img src="https://latex.codecogs.com/png.latex?h%5Bm%5D"> is the weight on the sample <img src="https://latex.codecogs.com/png.latex?m"> steps in the past. Check with the grid: <img src="https://latex.codecogs.com/png.latex?y%5B1%5D=h%5B0%5Dx%5B1%5D+h%5B1%5Dx%5B0%5D=4+1=5">.</li>
+<li>“Flip and slide”: as a function of <img src="https://latex.codecogs.com/png.latex?k">, <img src="https://latex.codecogs.com/png.latex?h%5Bn-k%5D"> is <img src="https://latex.codecogs.com/png.latex?h"> reversed and moved to <img src="https://latex.codecogs.com/png.latex?n">. Recent samples (<img src="https://latex.codecogs.com/png.latex?k"> near <img src="https://latex.codecogs.com/png.latex?n">) get <img src="https://latex.codecogs.com/png.latex?h%5B%5Ctext%7Bsmall%7D%5D">, old samples get <img src="https://latex.codecogs.com/png.latex?h%5B%5Ctext%7Blarge%7D%5D">, and future samples (<img src="https://latex.codecogs.com/png.latex?k%3En">) get <img src="https://latex.codecogs.com/png.latex?h%5B%5Ctext%7Bnegative%7D%5D=0"> when <img src="https://latex.codecogs.com/png.latex?h"> is causal.</li>
+<li>From the output’s view, convolution is a weighted average of recent samples. A 3-point moving average, <img src="https://latex.codecogs.com/png.latex?h=%5B%5Ctfrac13,%5Ctfrac13,%5Ctfrac13%5D">, gives <img src="https://latex.codecogs.com/png.latex?y%5Bn%5D=%5Ctfrac13%5Cbig(x%5Bn%5D+x%5Bn-1%5D+x%5Bn-2%5D%5Cbig)">. The estimators below have exactly this form; only the weights are chosen optimally.</li>
+</ul>
+<div id="cell-fig-superposition" class="cell" data-execution_count="3">
+<div class="cell-output cell-output-display">
+<div id="fig-superposition" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-superposition-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://dreamian.github.io/study/communication/random-signal-theory/12-linear-waveform-estimation-wiener_files/figure-html/fig-superposition-output-1.png" width="741" height="569" class="figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-superposition-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: Superposition with input <img src="https://latex.codecogs.com/png.latex?x=%5B2,4,-1%5D"> at <img src="https://latex.codecogs.com/png.latex?k=0,1,2">. Rows 2 to 4 show the scaled responses <img src="https://latex.codecogs.com/png.latex?x%5Bk%5D%5C,h(n,k)">, and the bottom row is their column-wise sum. Left: a time-varying system (decay 0.5 after even <img src="https://latex.codecogs.com/png.latex?k">, 0.3 after odd <img src="https://latex.codecogs.com/png.latex?k">). Right: a time-invariant system (decay 0.5 always), where every row is the same shape shifted.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<div class="callout callout-style-default callout-tip callout-titled" title="Convolution in one sentence">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Convolution in one sentence
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Linearity says the output is a weighted sum of all inputs; time invariance says each weight depends only on how old the input is.</p>
+</div>
+</div>
+</section>
+<section id="sec-estimator" class="level1" data-number="4">
+<h1 data-number="4"><span class="header-section-number">4</span> The form of a linear waveform estimator</h1>
+<p>A linear estimator applies a (possibly time-varying) linear filter to the observations and reads its output once, at time <img src="https://latex.codecogs.com/png.latex?L_f">:</p>
+<p><span id="eq-estimator"><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%20S(L_f+%5Cell_e)=%5Csum_%7Bk=L_i%7D%5E%7BL_f%7Dh%5E%7B%5Ccirc%7D(L_f,k)%5C,X(k).%0A%5Ctag%7B4%7D"></span></p>
+<p>This is Equation&nbsp;2 evaluated at a single output time:</p>
+<div id="tbl-dictionary" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-dictionary-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;4: Reading the estimator as one output of a linear filter
+</figcaption>
+<div aria-describedby="tbl-dictionary-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Superposition sum</th>
+<th>Estimator</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>input <img src="https://latex.codecogs.com/png.latex?x%5Bk%5D"></td>
+<td>observation <img src="https://latex.codecogs.com/png.latex?X(k)"></td>
+</tr>
+<tr class="even">
+<td>output time <img src="https://latex.codecogs.com/png.latex?n"></td>
+<td><img src="https://latex.codecogs.com/png.latex?L_f"></td>
+</tr>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?h_k%5Bn%5D"></td>
+<td><img src="https://latex.codecogs.com/png.latex?h%5E%7B%5Ccirc%7D(L_f,k)">: the weight on <img src="https://latex.codecogs.com/png.latex?X(k)"> as seen from time <img src="https://latex.codecogs.com/png.latex?L_f"></td>
+</tr>
+<tr class="even">
+<td>all <img src="https://latex.codecogs.com/png.latex?k"></td>
+<td><img src="https://latex.codecogs.com/png.latex?k%5Cin%5BL_i,L_f%5D"> only</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>The sum stops at <img src="https://latex.codecogs.com/png.latex?L_f"> because later samples have not arrived, and it starts at <img src="https://latex.codecogs.com/png.latex?L_i"> because nothing earlier was observed: the unit-sample response spans exactly the observation window. In the grid picture, the estimator is a single column restricted to the window. Its output appears at time <img src="https://latex.codecogs.com/png.latex?L_f"> and is used as the estimate of <img src="https://latex.codecogs.com/png.latex?S(L_f+%5Cell_e)">.</p>
+<div class="callout callout-style-default callout-note callout-titled" title="Notation: the small circle">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Notation: the small circle
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p><img src="https://latex.codecogs.com/png.latex?h%5E%7B%5Ccirc%7D"> denotes the <em>optimal</em> weights, the unknowns we are about to solve for. The circle is not a zero: <img src="https://latex.codecogs.com/png.latex?h_0%5Bn%5D"> in the previous section is the response to an impulse at time <img src="https://latex.codecogs.com/png.latex?0">, a different object. A plain <img src="https://latex.codecogs.com/png.latex?h(L_f,k)"> denotes an arbitrary set of weights.</p>
+</div>
+</div>
+</section>
+<section id="sec-wh" class="level1" data-number="5">
+<h1 data-number="5"><span class="header-section-number">5</span> Orthogonality principle and the Wiener–Hopf equation</h1>
+<p>Write the estimation error as</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0Ae=S(L_f+%5Cell_e)-%5Chat%20S(L_f+%5Cell_e).%0A"></p>
+<section id="why-orthogonality-characterizes-the-optimum" class="level2" data-number="5.1">
+<h2 data-number="5.1" class="anchored" data-anchor-id="why-orthogonality-characterizes-the-optimum"><span class="header-section-number">5.1</span> Why orthogonality characterizes the optimum</h2>
+<p>Treat zero-mean random variables as vectors with inner product <img src="https://latex.codecogs.com/png.latex?%5Clangle%20U,V%5Crangle=E%5BUV%5D">, so that <img src="https://latex.codecogs.com/png.latex?%5C%7CU%5C%7C%5E2=E%5BU%5E2%5D">. The observations <img src="https://latex.codecogs.com/png.latex?X(L_i),%5Cdots,X(L_f)"> span a subspace (picture a plane), and every linear estimate is a point in it. Minimizing <img src="https://latex.codecogs.com/png.latex?E%5Be%5E2%5D"> means finding the point of the plane closest to <img src="https://latex.codecogs.com/png.latex?S">, which is the orthogonal projection. The error must therefore be perpendicular to the plane:</p>
+<p><span id="eq-orth"><img src="https://latex.codecogs.com/png.latex?%0AE%5CBig%5Be%5Csum_%7Bk=L_i%7D%5E%7BL_f%7Dh(L_f,k)%5C,X(k)%5CBig%5D=0%0A%5Cquad%5Ctext%7Bfor%20every%20choice%20of%20weights%20%7D%20h(L_f,%5Ccdot),%0A%5Ctag%7B5%7D"></span></p>
+<p>where <img src="https://latex.codecogs.com/png.latex?h(L_f,%5Ccdot)"> is the whole weight list <img src="https://latex.codecogs.com/png.latex?%5Cbig(h(L_f,L_i),%5Cdots,h(L_f,L_f)%5Cbig)">; the dot marks the argument that varies.</p>
+<p>Why this gives the minimum: let <img src="https://latex.codecogs.com/png.latex?%5Chat%20S"> satisfy Equation&nbsp;5 and let <img src="https://latex.codecogs.com/png.latex?%5Chat%20S'=%5Chat%20S+%5CDelta"> be any other linear estimate, so that <img src="https://latex.codecogs.com/png.latex?%5CDelta"> is also a linear combination of the observations. Then</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5B(S-%5Chat%20S')%5E2%5Cbig%5D=E%5Cbig%5B(e-%5CDelta)%5E2%5Cbig%5D%0A=E%5Be%5E2%5D-2%5Cunderbrace%7BE%5Be%5C,%5CDelta%5D%7D_%7B0%7D+E%5B%5CDelta%5E2%5D%5C;%5Cge%5C;E%5Be%5E2%5D,%0A"></p>
+<p>with equality only when <img src="https://latex.codecogs.com/png.latex?%5CDelta=0">.</p>
+</section>
+<section id="from-one-global-condition-to-l-pointwise-conditions" class="level2" data-number="5.2">
+<h2 data-number="5.2" class="anchored" data-anchor-id="from-one-global-condition-to-l-pointwise-conditions"><span class="header-section-number">5.2</span> From one global condition to <img src="https://latex.codecogs.com/png.latex?L"> pointwise conditions</h2>
+<p>Equation&nbsp;5 must hold for infinitely many weight choices, but it reduces to <img src="https://latex.codecogs.com/png.latex?L"> equations. The weights are constants, so linearity of expectation pulls them out:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Csum_%7Bk=L_i%7D%5E%7BL_f%7Dh(L_f,k)%5C,E%5Cbig%5Be%5C,X(k)%5Cbig%5D=0%5Cquad%5Ctext%7Bfor%20all%20%7D%20h%20.%0A"></p>
+<p>Now choose weights that <em>isolate</em> one sample: <img src="https://latex.codecogs.com/png.latex?h(L_f,j)=%5Cdelta%5Bj-k%5D">, that is, weight <img src="https://latex.codecogs.com/png.latex?1"> at <img src="https://latex.codecogs.com/png.latex?j=k"> and <img src="https://latex.codecogs.com/png.latex?0"> elsewhere. The sum collapses to a single term:</p>
+<p><span id="eq-pointwise"><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5Be%5C,X(k)%5Cbig%5D=0,%5Cqquad%20k=L_i,%5Cdots,L_f.%0A%5Ctag%7B6%7D"></span></p>
+<p>Conversely, every weight vector is a combination of these one-hot vectors (the standard, or Kronecker, basis), so the <img src="https://latex.codecogs.com/png.latex?L"> conditions imply Equation&nbsp;5. The two statements are equivalent. Geometrically: a vector is perpendicular to the <img src="https://latex.codecogs.com/png.latex?xy">-plane exactly when it is perpendicular to both the <img src="https://latex.codecogs.com/png.latex?x">-axis and the <img src="https://latex.codecogs.com/png.latex?y">-axis.</p>
+</section>
+<section id="substituting-the-estimator" class="level2" data-number="5.3">
+<h2 data-number="5.3" class="anchored" data-anchor-id="substituting-the-estimator"><span class="header-section-number">5.3</span> Substituting the estimator</h2>
+<p>Insert Equation&nbsp;4 into Equation&nbsp;6, using a new summation index <img src="https://latex.codecogs.com/png.latex?j"> because <img src="https://latex.codecogs.com/png.latex?k"> is already fixed:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5BS(L_f+%5Cell_e)%5C,X(k)%5Cbig%5D=%5Csum_%7Bj=L_i%7D%5E%7BL_f%7Dh%5E%7B%5Ccirc%7D(L_f,j)%5C,E%5Cbig%5BX(j)%5C,X(k)%5Cbig%5D,%5Cqquad%20k%5Cin%5BL_i,L_f%5D.%0A"></p>
+<p>Now name the two expectations, using Equation&nbsp;1 and the independence of signal and noise. The left side is the cross-covariance between the target and the signal part of sample <img src="https://latex.codecogs.com/png.latex?k">:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5BS(L_f+%5Cell_e)X(k)%5Cbig%5D=E%5Cbig%5BS(L_f+%5Cell_e)%5Ctilde%20S(k)%5Cbig%5D+%5Cunderbrace%7BE%5Cbig%5BS(L_f+%5Cell_e)N(k)%5Cbig%5D%7D_%7B0%7D=K_%7BS%5Ctilde%20S%7D(L_f+%5Cell_e,k).%0A"></p>
+<p>The right side is the covariance of the observations, <img src="https://latex.codecogs.com/png.latex?E%5BX(j)X(k)%5D=K_X(j,k)">. Because signal and noise are uncorrelated, <img src="https://latex.codecogs.com/png.latex?K_X(j,k)=K_%7B%5Ctilde%20S%7D(j,k)+K_N(j,k)">.</p>
+<p><span id="eq-gwh"><img src="https://latex.codecogs.com/png.latex?%0A%5Cboxed%7B%5C;K_%7BS%5Ctilde%20S%7D(L_f+%5Cell_e,%5C,k)=%5Csum_%7Bj=L_i%7D%5E%7BL_f%7DK_X(j,k)%5C,h%5E%7B%5Ccirc%7D(L_f,j),%5Cqquad%20k%5Cin%5BL_i,L_f%5D%5C;%7D%0A%5Ctag%7B7%7D"></span></p>
+<p>This is the <strong>generalized Wiener–Hopf equation</strong>: <img src="https://latex.codecogs.com/png.latex?L"> linear equations for the <img src="https://latex.codecogs.com/png.latex?L"> unknown weights.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="What the equation says">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>What the equation says
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>The right-hand side equals <img src="https://latex.codecogs.com/png.latex?E%5B%5Chat%20S%5C,X(k)%5D">. So the equation demands <img src="https://latex.codecogs.com/png.latex?E%5B%5Chat%20S%5C,X(k)%5D=E%5BS%5C,X(k)%5D"> for every sample: the estimate must have the same correlation with each observation as the target does. What is left over, the error, is uncorrelated with every sample, so there is nothing more a linear filter could extract.</p>
+</div>
+</div>
+</section>
+</section>
+<section id="sec-mse" class="level1" data-number="6">
+<h1 data-number="6"><span class="header-section-number">6</span> The mean-squared error</h1>
+<p>Let <img src="https://latex.codecogs.com/png.latex?%5Cell=L_f+%5Cell_e"> be the target time, <img src="https://latex.codecogs.com/png.latex?e(%5Cell)=S(%5Cell)-%5Chat%20S(%5Cell)">, and <img src="https://latex.codecogs.com/png.latex?K_S(%5Cell,%5Cell)=E%5BS%5E2(%5Cell)%5D"> the signal variance at <img src="https://latex.codecogs.com/png.latex?%5Cell">.</p>
+<ol type="1">
+<li>Expand the square: <img src="https://latex.codecogs.com/png.latex?E%5Be%5E2%5D=E%5BS%5E2%5D-2E%5BS%5Chat%20S%5D+E%5B%5Chat%20S%5E2%5D">.</li>
+<li><img src="https://latex.codecogs.com/png.latex?%5Chat%20S"> is a linear combination of the <img src="https://latex.codecogs.com/png.latex?X(k)">, each orthogonal to <img src="https://latex.codecogs.com/png.latex?e"> by Equation&nbsp;6, so <img src="https://latex.codecogs.com/png.latex?e%5Cperp%5Chat%20S">: <img src="https://latex.codecogs.com/png.latex?E%5B(S-%5Chat%20S)%5Chat%20S%5D=0">, that is, <img src="https://latex.codecogs.com/png.latex?E%5BS%5Chat%20S%5D=E%5B%5Chat%20S%5E2%5D">.</li>
+<li>Substitute step 2 into step 1:</li>
+</ol>
+<p><span id="eq-mse-identity"><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5Be%5E2(%5Cell)%5Cbig%5D=K_S(%5Cell,%5Cell)-E%5Cbig%5BS(%5Cell)%5Chat%20S(%5Cell)%5Cbig%5D=K_S(%5Cell,%5Cell)-K_%7BS%5Chat%20S%7D(%5Cell,%5Cell).%0A%5Ctag%7B8%7D"></span></p>
+<p>With zero means, the correlation <img src="https://latex.codecogs.com/png.latex?E%5BS%5Chat%20S%5D"> is the covariance <img src="https://latex.codecogs.com/png.latex?K_%7BS%5Chat%20S%7D">.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="Intuition: Pythagoras">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Intuition: Pythagoras
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Write <img src="https://latex.codecogs.com/png.latex?S=%5Chat%20S+e"> with <img src="https://latex.codecogs.com/png.latex?%5Chat%20S"> in the observation plane and <img src="https://latex.codecogs.com/png.latex?e"> perpendicular to it. Then <img src="https://latex.codecogs.com/png.latex?%5C%7CS%5C%7C%5E2=%5C%7C%5Chat%20S%5C%7C%5E2+%5C%7Ce%5C%7C%5E2">, so</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7BMSE%7D=%5C%7CS%5C%7C%5E2-%5C%7C%5Chat%20S%5C%7C%5E2%20,%0A"></p>
+<p>the total signal power minus the power the estimate captures. Step 2 says <img src="https://latex.codecogs.com/png.latex?%5C%7C%5Chat%20S%5C%7C%5E2=E%5BS%5Chat%20S%5D">.</p>
+</div>
+</div>
+<div class="callout callout-style-default callout-important callout-titled" title="Valid only for the optimal weights">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Important</span>Valid only for the optimal weights
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Step 2 uses orthogonality, so Equation&nbsp;8 holds only at the optimum. For arbitrary linear weights the error is <img src="https://latex.codecogs.com/png.latex?E%5Be%5E2%5D=K_S-2K_%7BS%5Chat%20S%7D+K_%7B%5Chat%20S%7D">. A counterexample: with noise-free data <img src="https://latex.codecogs.com/png.latex?X=S"> and the poor estimate <img src="https://latex.codecogs.com/png.latex?%5Chat%20S=2X">, the true error is <img src="https://latex.codecogs.com/png.latex?E%5B(-S)%5E2%5D=K_S">, while <img src="https://latex.codecogs.com/png.latex?K_S-E%5BS%5Chat%20S%5D=K_S-2K_S=-K_S%3C0">, which is impossible.</p>
+</div>
+</div>
+<p>Inserting the estimator and using <img src="https://latex.codecogs.com/png.latex?E%5BS(%5Cell)N(k)%5D=0">,</p>
+<p><span id="eq-mse"><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5Be%5E2(%5Cell)%5Cbig%5D=K_S(%5Cell,%5Cell)-%5Csum_%7Bk=L_i%7D%5E%7BL_f%7Dh%5E%7B%5Ccirc%7D(L_f,k)%5C,K_%7BS%5Ctilde%20S%7D(%5Cell,k).%0A%5Ctag%7B9%7D"></span></p>
+<p>How to read the terms:</p>
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?K_S(%5Cell,%5Cell)">: the signal variance. It is the error of the trivial estimate <img src="https://latex.codecogs.com/png.latex?%5Chat%20S=0">, hence an upper bound for the optimal error.</li>
+<li><img src="https://latex.codecogs.com/png.latex?K_%7BS%5Ctilde%20S%7D(%5Cell,k)">: how informative sample <img src="https://latex.codecogs.com/png.latex?k"> is about the target.</li>
+<li><img src="https://latex.codecogs.com/png.latex?h%5E%7B%5Ccirc%7D(L_f,k)">: how much sample <img src="https://latex.codecogs.com/png.latex?k"> is used, after the redundancy among samples (through <img src="https://latex.codecogs.com/png.latex?K_X">) has been accounted for.</li>
+</ul>
+<p>Another view: let <img src="https://latex.codecogs.com/png.latex?%5Crho"> be the correlation coefficient between <img src="https://latex.codecogs.com/png.latex?S(%5Cell)"> and <img src="https://latex.codecogs.com/png.latex?%5Chat%20S(%5Cell)">. At the optimum <img src="https://latex.codecogs.com/png.latex?K_%7BS%5Chat%20S%7D=K_%7B%5Chat%20S%7D">, so <img src="https://latex.codecogs.com/png.latex?%5Crho%5E2=K_%7B%5Chat%20S%7D/K_S"> and</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7BMSE%7D=K_S%5C,(1-%5Crho%5E2),%0A"></p>
+<p>the fraction of the signal variance that the estimate fails to explain.</p>
+<p>The workflow is therefore: specify the covariances, solve Equation&nbsp;7 for <img src="https://latex.codecogs.com/png.latex?h%5E%7B%5Ccirc%7D">, and evaluate Equation&nbsp;9.</p>
+</section>
+<section id="sec-wiener" class="level1" data-number="7">
+<h1 data-number="7"><span class="header-section-number">7</span> Wiener filters: stationarity makes the filter time-invariant</h1>
+<p>A <strong>Wiener filter</strong> is the linear minimum-MSE waveform estimator when the signal and the noise are wide-sense stationary (WSS). Its weights depend only on the age of each sample:</p>
+<p><span id="eq-wiener"><img src="https://latex.codecogs.com/png.latex?%0Ah%5E%7B%5Ccirc%7D(L_f,k)=h(L_f-k),%5Cqquad%0A%5Chat%20S(L_f+%5Cell_e)=%5Csum_%7Bk=L_i%7D%5E%7BL_f%7Dh(L_f-k)%5C,X(k).%0A%5Ctag%7B10%7D"></span></p>
+<section id="why-stationarity-is-required" class="level2" data-number="7.1">
+<h2 data-number="7.1" class="anchored" data-anchor-id="why-stationarity-is-required"><span class="header-section-number">7.1</span> Why stationarity is required</h2>
+<p>Equation&nbsp;7 already gives the optimal weights for <em>any</em> covariances, so stationarity is not needed for optimality. It is needed for the optimal weights to be the same at every time step.</p>
+<ul>
+<li>Under WSS, covariances depend only on time differences: <img src="https://latex.codecogs.com/png.latex?K_X(j,k)=K_X(j-k)"> and <img src="https://latex.codecogs.com/png.latex?K_%7BS%5Ctilde%20S%7D(%5Cell,k)=K_%7BS%5Ctilde%20S%7D(%5Cell-k)">.</li>
+<li>Slide the window by one step: <img src="https://latex.codecogs.com/png.latex?L_f%5Cto%20L_f+1">, and every index <img src="https://latex.codecogs.com/png.latex?j,k%5Cto%20j+1,k+1">. No time difference changes, so the system Equation&nbsp;7 is identical to the previous one, and so is its solution when written as a function of the age <img src="https://latex.codecogs.com/png.latex?L_f-k">. This is Equation&nbsp;10: one fixed filter, applied by convolution.</li>
+<li>Both the signal and the noise must be stationary. <img src="https://latex.codecogs.com/png.latex?K_X=K_%7B%5Ctilde%20S%7D+K_N"> depends on lags only if both terms do, and <img src="https://latex.codecogs.com/png.latex?K_%7BS%5Ctilde%20S%7D"> needs <img src="https://latex.codecogs.com/png.latex?S"> and <img src="https://latex.codecogs.com/png.latex?%5Ctilde%20S"> to be jointly WSS.</li>
+</ul>
+<p>What goes wrong otherwise: take the AR(1) model of Section&nbsp;11 (<img src="https://latex.codecogs.com/png.latex?L=5">, filtering), but let the noise variance alternate between <img src="https://latex.codecogs.com/png.latex?0.1"> at even times and <img src="https://latex.codecogs.com/png.latex?1.0"> at odd times.</p>
+<div id="tbl-alt" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-alt-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;5: Optimal weights with stationary and non-stationary noise; <img src="https://latex.codecogs.com/png.latex?h(0)"> multiplies the newest sample
+</figcaption>
+<div aria-describedby="tbl-alt-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Noise</th>
+<th>Newest sample</th>
+<th><img src="https://latex.codecogs.com/png.latex?h(0)"></th>
+<th><img src="https://latex.codecogs.com/png.latex?h(1)"></th>
+<th>MSE</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>stationary, variance 0.1</td>
+<td>any <img src="https://latex.codecogs.com/png.latex?L_f"></td>
+<td>0.915</td>
+<td>0.070</td>
+<td>0.092</td>
+</tr>
+<tr class="even">
+<td>alternating, <img src="https://latex.codecogs.com/png.latex?L_f"> even</td>
+<td>clean</td>
+<td>0.934</td>
+<td>0.031</td>
+<td>0.093</td>
+</tr>
+<tr class="odd">
+<td>alternating, <img src="https://latex.codecogs.com/png.latex?L_f"> odd</td>
+<td>noisy</td>
+<td>0.518</td>
+<td>0.405</td>
+<td>0.518</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>When the newest sample is noisy, the optimal filter shifts its trust to the clean sample just before it. A single fixed <img src="https://latex.codecogs.com/png.latex?h"> cannot do both, so the optimum becomes time-varying, which is the setting of the Kalman filter.</p>
+</section>
+<section id="why-wide-sense-is-enough" class="level2" data-number="7.2">
+<h2 data-number="7.2" class="anchored" data-anchor-id="why-wide-sense-is-enough"><span class="header-section-number">7.2</span> Why “wide-sense” is enough</h2>
+<p>The optimal linear filter is built only from means and covariances, so only these need to be shift-invariant. Higher-order statistics never enter, and strict stationarity is unnecessary.</p>
+</section>
+</section>
+<section id="sec-fir" class="level1" data-number="8">
+<h1 data-number="8"><span class="header-section-number">8</span> Finite-duration (FIR) Wiener filters</h1>
+<p>FIR stands for <em>finite impulse response</em>: <img src="https://latex.codecogs.com/png.latex?h(k)=0"> outside <img src="https://latex.codecogs.com/png.latex?k%5Cin%5B0,L-1%5D">, so the output uses only the last <img src="https://latex.codecogs.com/png.latex?L"> samples. Each weight <img src="https://latex.codecogs.com/png.latex?h(k)"> is called a tap. The opposite is IIR (infinite impulse response), for example <img src="https://latex.codecogs.com/png.latex?h(k)=0.5%5Ek%20u(k)">, produced by the recursion <img src="https://latex.codecogs.com/png.latex?y%5Bn%5D=0.5%5C,y%5Bn-1%5D+x%5Bn%5D">. An IIR Wiener filter corresponds to <img src="https://latex.codecogs.com/png.latex?L_i=-%5Cinfty">, that is, using the entire past.</p>
+<section id="deriving-the-finite-window-wienerhopf-equation" class="level2" data-number="8.1">
+<h2 data-number="8.1" class="anchored" data-anchor-id="deriving-the-finite-window-wienerhopf-equation"><span class="header-section-number">8.1</span> Deriving the finite-window Wiener–Hopf equation</h2>
+<p>Start from Equation&nbsp;7, renaming the equation index to <img src="https://latex.codecogs.com/png.latex?m"> so that it is not confused with the summation index:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AK_%7BS%5Ctilde%20S%7D(L_f+%5Cell_e,%5C,m)=%5Csum_%7Bj=L_i%7D%5E%7BL_f%7DK_X(j,m)%5C,h%5E%7B%5Ccirc%7D(L_f,j),%5Cqquad%20m%5Cin%5BL_i,L_f%5D.%0A"></p>
+<p>Here <img src="https://latex.codecogs.com/png.latex?m"> labels the sample whose orthogonality is enforced and <img src="https://latex.codecogs.com/png.latex?j"> the sample being weighted; both are absolute times.</p>
+<ol type="1">
+<li><strong>Time invariance</strong> (Equation&nbsp;10): <img src="https://latex.codecogs.com/png.latex?h%5E%7B%5Ccirc%7D(L_f,j)=h(L_f-j)">.</li>
+<li><strong>WSS</strong>: <img src="https://latex.codecogs.com/png.latex?K_X(j,m)=K_X(j-m)"> and <img src="https://latex.codecogs.com/png.latex?K_%7BS%5Ctilde%20S%7D(L_f+%5Cell_e,m)=K_%7BS%5Ctilde%20S%7D(L_f+%5Cell_e-m)">.</li>
+<li><strong>Count backward from <img src="https://latex.codecogs.com/png.latex?L_f"></strong>: set <img src="https://latex.codecogs.com/png.latex?l=L_f-m"> and <img src="https://latex.codecogs.com/png.latex?k=L_f-j">. As <img src="https://latex.codecogs.com/png.latex?m"> and <img src="https://latex.codecogs.com/png.latex?j"> run over <img src="https://latex.codecogs.com/png.latex?%5BL_i,L_f%5D">, both <img src="https://latex.codecogs.com/png.latex?l"> and <img src="https://latex.codecogs.com/png.latex?k"> run over <img src="https://latex.codecogs.com/png.latex?%5B0,L-1%5D">, because <img src="https://latex.codecogs.com/png.latex?L_f-L_i=L-1">. The reason for this change: the weight becomes <img src="https://latex.codecogs.com/png.latex?h(k)">, the weight on the sample <img src="https://latex.codecogs.com/png.latex?k"> steps back.</li>
+<li><strong>Substitute term by term</strong>:
+<ul>
+<li>left side: <img src="https://latex.codecogs.com/png.latex?K_%7BS%5Ctilde%20S%7D%5Cbig(L_f+%5Cell_e-(L_f-l)%5Cbig)=K_%7BS%5Ctilde%20S%7D(l+%5Cell_e)">, so <img src="https://latex.codecogs.com/png.latex?L_f"> cancels;</li>
+<li>covariance: <img src="https://latex.codecogs.com/png.latex?K_X%5Cbig((L_f-k)-(L_f-l)%5Cbig)=K_X(l-k)=K_X(k-l)">, because a real autocovariance is even (<img src="https://latex.codecogs.com/png.latex?E%5BX(a)X(b)%5D=E%5BX(b)X(a)%5D">);</li>
+<li>weight: <img src="https://latex.codecogs.com/png.latex?h(L_f-j)=h(k)">;</li>
+<li>sum: <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bj=L_i%7D%5E%7BL_f%7D"> becomes <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bk=0%7D%5E%7BL-1%7D">, the same terms in reverse order.</li>
+</ul></li>
+</ol>
+<p><span id="eq-fir-wh"><img src="https://latex.codecogs.com/png.latex?%0A%5Cboxed%7B%5C;K_%7BS%5Ctilde%20S%7D(l+%5Cell_e)=%5Csum_%7Bk=0%7D%5E%7BL-1%7DK_X(k-l)%5C,h(k),%5Cqquad%20l=0,%5Cdots,L-1%5C;%7D%0A%5Ctag%7B11%7D"></span></p>
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?L_f"> has disappeared: the same equations hold at every time step. This is the stationarity argument made concrete.</li>
+<li>Convolution form: because <img src="https://latex.codecogs.com/png.latex?K_X"> is even, the right-hand side is <img src="https://latex.codecogs.com/png.latex?%5Csum_k%20K_X(l-k)%5C,h(k)=(K_X*h)(l)">, a convolution of the observation covariance with the taps, evaluated only for <img src="https://latex.codecogs.com/png.latex?l"> inside the window.</li>
+</ul>
+<p>A check with <img src="https://latex.codecogs.com/png.latex?L=2">:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0Al=0:&amp;%5Cquad%20K_%7BS%5Ctilde%20S%7D(%5Cell_e)=K_X(0)%5C,h(0)+K_X(1)%5C,h(1),%5C%5C%0Al=1:&amp;%5Cquad%20K_%7BS%5Ctilde%20S%7D(%5Cell_e+1)=K_X(1)%5C,h(0)+K_X(0)%5C,h(1).%0A%5Cend%7Baligned%7D%0A"></p>
+</section>
+</section>
+<section id="sec-matrix" class="level1" data-number="9">
+<h1 data-number="9"><span class="header-section-number">9</span> Matrix form and solution</h1>
+<section id="ordering-the-data-newest-first" class="level2" data-number="9.1">
+<h2 data-number="9.1" class="anchored" data-anchor-id="ordering-the-data-newest-first"><span class="header-section-number">9.1</span> Ordering the data: newest first</h2>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20x=%5Cbig%5BX(L_f),%5C,X(L_f-1),%5C,%5Cdots,%5C,X(L_f-L+1)%5Cbig%5D%5E%7B%5Ctop%7D,%5Cqquad%20X_k%5Ctriangleq%20X(L_f-k),%0A"></p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%20S(L_f+%5Cell_e)=%5Csum_%7Bk=0%7D%5E%7BL-1%7Dh(k)%5C,X_k=%5Cmathbf%20h%5E%7B%5Ctop%7D%5Cmathbf%20x%20.%0A"></p>
+<p><img src="https://latex.codecogs.com/png.latex?X_k"> is the sample <img src="https://latex.codecogs.com/png.latex?k"> steps back, not the sample at absolute time <img src="https://latex.codecogs.com/png.latex?k">. With <img src="https://latex.codecogs.com/png.latex?L_f=10"> and <img src="https://latex.codecogs.com/png.latex?L=5">: <img src="https://latex.codecogs.com/png.latex?X_0=X(10)">, <img src="https://latex.codecogs.com/png.latex?X_1=X(9)">, …, <img src="https://latex.codecogs.com/png.latex?X_4=X(6)">. Listing the data oldest-first would simply reverse <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20h">, but the pairing between <img src="https://latex.codecogs.com/png.latex?h(k)"> and <img src="https://latex.codecogs.com/png.latex?K_%7BS%5Ctilde%20S%7D(%5Cell_e+k)"> below relies on the newest-first order.</p>
+</section>
+<section id="stacking-the-equations-a-toeplitz-system" class="level2" data-number="9.2">
+<h2 data-number="9.2" class="anchored" data-anchor-id="stacking-the-equations-a-toeplitz-system"><span class="header-section-number">9.2</span> Stacking the equations: a Toeplitz system</h2>
+<p>Stacking Equation&nbsp;11 for <img src="https://latex.codecogs.com/png.latex?l=0,%5Cdots,L-1"> gives</p>
+<p><span id="eq-matrix"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20K_X%5C,%5Cmathbf%20h=%5Cmathbf%20k_%7BS%5Ctilde%20S%7D(%5Cell_e),%5Cqquad%0A%5B%5Cmathbf%20K_X%5D_%7Bl,k%7D=K_X(k-l),%5Cqquad%0A%5Cmathbf%20k_%7BS%5Ctilde%20S%7D(%5Cell_e)=%0A%5Cbegin%7Bbmatrix%7DK_%7BS%5Ctilde%20S%7D(%5Cell_e)%5C%5C%20K_%7BS%5Ctilde%20S%7D(%5Cell_e+1)%5C%5C%20%5Cvdots%5C%5C%20K_%7BS%5Ctilde%20S%7D(%5Cell_e+L-1)%5Cend%7Bbmatrix%7D.%0A%5Ctag%7B12%7D"></span></p>
+<p>A matrix whose entries depend only on <img src="https://latex.codecogs.com/png.latex?k-l"> is <strong>Toeplitz</strong>: constant along every diagonal, each row being the row above shifted one place to the right.</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20K_X=%0A%5Cbegin%7Bbmatrix%7D%0AK_X(0)%20&amp;%20K_X(1)%20&amp;%20%5Ccdots%20&amp;%20K_X(L-1)%5C%5C%0AK_X(1)%20&amp;%20K_X(0)%20&amp;%20%5Ccdots%20&amp;%20K_X(L-2)%5C%5C%0A%5Cvdots%20&amp;%20&amp;%20%5Cddots%20&amp;%20%5Cvdots%5C%5C%0AK_X(L-1)%20&amp;%20K_X(L-2)%20&amp;%20%5Ccdots%20&amp;%20K_X(0)%0A%5Cend%7Bbmatrix%7D%0A"></p>
+<ul>
+<li>Why: under WSS each diagonal corresponds to one lag, so its value is constant. Because <img src="https://latex.codecogs.com/png.latex?K_X"> is even, the matrix is also symmetric, and its first row determines it.</li>
+<li>Toeplitz structure is shift invariance written as a matrix. A WSS covariance gives a Toeplitz covariance matrix, and an LTI filter gives a Toeplitz convolution matrix (<img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20y=%5Cmathbf%20T%5Cmathbf%20x"> with <img src="https://latex.codecogs.com/png.latex?T_%7Bn,k%7D=h%5Bn-k%5D">). In the non-stationary example of Table&nbsp;5 the diagonal alternates between two values, which is exactly why the weights changed with <img src="https://latex.codecogs.com/png.latex?L_f">.</li>
+</ul>
+</section>
+<section id="the-common-case-tilde-ss" class="level2" data-number="9.3">
+<h2 data-number="9.3" class="anchored" data-anchor-id="the-common-case-tilde-ss"><span class="header-section-number">9.3</span> The common case <img src="https://latex.codecogs.com/png.latex?%5Ctilde%20S=S"></h2>
+<p>When the data contain the target signal itself, <img src="https://latex.codecogs.com/png.latex?X=S+N">, the cross-covariance becomes the signal autocovariance. Each entry of the right-hand side is</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0AE%5Cbig%5BS(L_f+%5Cell_e)%5C,X_k%5Cbig%5D%0A&amp;=E%5Cbig%5BS(L_f+%5Cell_e)%5C,S(L_f-k)%5Cbig%5D+E%5Cbig%5BS(L_f+%5Cell_e)%5C,N(L_f-k)%5Cbig%5D%20&amp;&amp;%20(X=S+N)%5C%5C%0A&amp;=E%5Cbig%5BS(L_f+%5Cell_e)%5C,S(L_f-k)%5Cbig%5D%20&amp;&amp;%20(%5Ctext%7Bnoise%20independent,%20zero%20mean%7D)%5C%5C%0A&amp;=K_S%5Cbig((L_f+%5Cell_e)-(L_f-k)%5Cbig)=K_S(%5Cell_e+k).%20&amp;&amp;%20(%5Ctext%7BWSS%7D)%0A%5Cend%7Baligned%7D%0A"></p>
+<p>The lag is simply the distance between the two times:</p>
+<pre><code>   X(Lf - k)            Lf            S(Lf + le)
+       |------- k -------|------ le ------|
+       |&lt;------------ k + le ------------&gt;|</code></pre>
+<p>So the system and its solution are</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20K_X%5C,%5Cmathbf%20h=%5Cmathbf%20k_S(%5Cell_e),%5Cqquad%0A%5Cmathbf%20k_S(%5Cell_e)=%5Cbig%5BK_S(%5Cell_e),%5C,K_S(%5Cell_e+1),%5C,%5Cdots,%5C,K_S(%5Cell_e+L-1)%5Cbig%5D%5E%7B%5Ctop%7D,%0A"></p>
+<p><span id="eq-fir-sol"><img src="https://latex.codecogs.com/png.latex?%0A%5Cboxed%7B%5C;%5Cmathbf%20h=%5Cmathbf%20K_X%5E%7B-1%7D%5C,%5Cmathbf%20k_S(%5Cell_e)%5C;%7D%0A%5Ctag%7B13%7D"></span></p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_X=%5Cmathbf%20K_S+%5Cmathbf%20K_N"> with <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_S%5Csucceq%200">. Whenever the noise covariance is positive definite (for white noise, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_N=%5Csigma%5E2%5Cmathbf%20I"> with <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2%3E0">), <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_X%5Csucc0"> and the inverse exists.</p>
+</section>
+</section>
+<section id="sec-fir-mse" class="level1" data-number="10">
+<h1 data-number="10"><span class="header-section-number">10</span> Error of the FIR Wiener filter</h1>
+<p>For <em>any</em> taps <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20h"> (not only the optimal ones), expand <img src="https://latex.codecogs.com/png.latex?E%5Be%5E2%5D=E%5BS%5E2%5D-2E%5BS%5Chat%20S%5D+E%5B%5Chat%20S%5E2%5D"> with <img src="https://latex.codecogs.com/png.latex?S=S(L_f+%5Cell_e)"> and <img src="https://latex.codecogs.com/png.latex?%5Chat%20S=%5Csum_k%20h(k)%5C,X_k">:</p>
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?E%5BS%5Chat%20S%5D=%5Csum_k%20h(k)%5C,E%5BS%5C,X_k%5D=%5Csum_k%20h(k)%5C,K_S(%5Cell_e+k)=%5Cmathbf%20h%5E%7B%5Ctop%7D%5Cmathbf%20k_S(%5Cell_e)">;</li>
+<li><img src="https://latex.codecogs.com/png.latex?E%5B%5Chat%20S%5E2%5D=%5Csum_k%5Csum_n%20h(k)h(n)%5C,E%5BX_kX_n%5D=%5Csum_k%5Csum_n%20h(k)h(n)%5C,K_X(k-n)=%5Cmathbf%20h%5E%7B%5Ctop%7D%5Cmathbf%20K_X%5Cmathbf%20h">, since <img src="https://latex.codecogs.com/png.latex?X_k"> and <img src="https://latex.codecogs.com/png.latex?X_n"> are <img src="https://latex.codecogs.com/png.latex?%7Ck-n%7C"> steps apart.</li>
+</ul>
+<p><span id="eq-J"><img src="https://latex.codecogs.com/png.latex?%0AJ(%5Cmathbf%20h)%5Ctriangleq%20E%5Be%5E2%5D=K_S(0)-2%5C,%5Cmathbf%20h%5E%7B%5Ctop%7D%5Cmathbf%20k_S(%5Cell_e)+%5Cmathbf%20h%5E%7B%5Ctop%7D%5Cmathbf%20K_X%5Cmathbf%20h%20.%0A%5Ctag%7B14%7D"></span></p>
+<p><img src="https://latex.codecogs.com/png.latex?J"> is a quadratic bowl (<img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_X%5Csucc0"> makes it strictly convex), so its unique minimum is where the gradient vanishes:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cnabla_%7B%5Cmathbf%20h%7DJ=-2%5C,%5Cmathbf%20k_S(%5Cell_e)+2%5C,%5Cmathbf%20K_X%5Cmathbf%20h=%5Cmathbf%200%0A%5Cquad%5CLongleftrightarrow%5Cquad%0A%5Cmathbf%20K_X%5Cmathbf%20h=%5Cmathbf%20k_S(%5Cell_e).%0A"></p>
+<p>This is the Wiener–Hopf system again, and not by coincidence: the <img src="https://latex.codecogs.com/png.latex?k">-th gradient component is <img src="https://latex.codecogs.com/png.latex?%5Cpartial%20J/%5Cpartial%20h(k)=-2%5C,E%5Be%5C,X_k%5D">, so “gradient equals zero” and “error orthogonal to every sample” are the same statement.</p>
+<p>At the optimum <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20h%5E%7B%5Ctop%7D%5Cmathbf%20K_X%5Cmathbf%20h=%5Cmathbf%20h%5E%7B%5Ctop%7D%5Cmathbf%20k_S(%5Cell_e)">, so Equation&nbsp;14 collapses to</p>
+<p><span id="eq-fir-mse"><img src="https://latex.codecogs.com/png.latex?%0A%5Cboxed%7B%5C;%5Ctext%7BMSE%7D_%7B%5Cmin%7D=K_S(0)-%5Cmathbf%20h%5E%7B%5Ctop%7D%5Cmathbf%20k_S(%5Cell_e)=K_S(0)-%5Cmathbf%20k_S(%5Cell_e)%5E%7B%5Ctop%7D%5Cmathbf%20K_X%5E%7B-1%7D%5C,%5Cmathbf%20k_S(%5Cell_e)%5C;%7D%0A%5Ctag%7B15%7D"></span></p>
+<p>The subtracted term is nonnegative (<img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_X%5E%7B-1%7D%5Csucc0">): it is the reduction from the prior variance <img src="https://latex.codecogs.com/png.latex?K_S(0)"> achieved by the data. The short form <img src="https://latex.codecogs.com/png.latex?K_S(0)-%5Cmathbf%20h%5E%7B%5Ctop%7D%5Cmathbf%20k_S(%5Cell_e)"> is valid only for the optimal <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20h">; for any other taps, use Equation&nbsp;14.</p>
+</section>
+<section id="sec-example" class="level1" data-number="11">
+<h1 data-number="11"><span class="header-section-number">11</span> Worked example: an AR(1) signal in white noise</h1>
+<p>The signal and the observations (time index <img src="https://latex.codecogs.com/png.latex?n">) are</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0As(n)=a%5C,s(n-1)+w(n),%5Cqquad%20a=0.9,%5Cquad%20w%5C%20%5Ctext%7Bwhite%7D,%5C%20E%5Bw%5D=0,%5C%20%5Csigma_w%5E2=1,%0A"></p>
+<p><img src="https://latex.codecogs.com/png.latex?%0Ax(n)=s(n)+v(n),%5Cqquad%20v%5C%20%5Ctext%7Bwhite%7D,%5C%20E%5Bv%5D=0,%5C%20%5Csigma_v%5E2=0.1,%5C%20%5Ctext%7Bindependent%20of%20%7D%20s%20.%0A"></p>
+<p>Goal: the FIR Wiener filter with <img src="https://latex.codecogs.com/png.latex?L=5"> for filtering (<img src="https://latex.codecogs.com/png.latex?%5Cell_e=0">). Plan: find <img src="https://latex.codecogs.com/png.latex?K_S(k)">, then <img src="https://latex.codecogs.com/png.latex?K_X(k)">, solve <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_X%5Cmathbf%20h=%5Cmathbf%20k_S(0)">, and evaluate the MSE.</p>
+<section id="signal-autocovariance" class="level2" data-number="11.1">
+<h2 data-number="11.1" class="anchored" data-anchor-id="signal-autocovariance"><span class="header-section-number">11.1</span> Signal autocovariance</h2>
+<p>Let <img src="https://latex.codecogs.com/png.latex?K_S(k)=E%5Bs(n)s(n-k)%5D">. Unrolling the recursion (valid in steady state for <img src="https://latex.codecogs.com/png.latex?%7Ca%7C%3C1">),</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0As(n)=%5Csum_%7Bi%5Cge0%7Da%5Ei%5C,w(n-i),%0A"></p>
+<p>so <img src="https://latex.codecogs.com/png.latex?s(n)"> depends only on the current and past inputs. Since <img src="https://latex.codecogs.com/png.latex?w"> is white, <img src="https://latex.codecogs.com/png.latex?w(n)"> is uncorrelated with <img src="https://latex.codecogs.com/png.latex?s(n-k)"> for every <img src="https://latex.codecogs.com/png.latex?k%5Cge1">.</p>
+<p><strong>Lags <img src="https://latex.codecogs.com/png.latex?k%5Cge1">.</strong> Multiply the recursion by <img src="https://latex.codecogs.com/png.latex?s(n-k)"> and take expectations:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AE%5Bs(n)s(n-k)%5D=a%5C,E%5Bs(n-1)s(n-k)%5D+%5Cunderbrace%7BE%5Bw(n)s(n-k)%5D%7D_%7B0%7D%0A%5Cquad%5CLongrightarrow%5Cquad%0AK_S(k)=a%5C,K_S(k-1).%0A"></p>
+<p><strong>Lag 0.</strong> Square the recursion and take expectations:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AE%5Bs%5E2(n)%5D=a%5E2E%5Bs%5E2(n-1)%5D+2a%5Cunderbrace%7BE%5Bs(n-1)%5C,w(n)%5D%7D_%7B0%7D+E%5Bw%5E2(n)%5D.%0A"></p>
+<p>Stationarity gives <img src="https://latex.codecogs.com/png.latex?E%5Bs%5E2(n)%5D=E%5Bs%5E2(n-1)%5D=K_S(0)">, hence</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AK_S(0)=a%5E2K_S(0)+%5Csigma_w%5E2%0A%5Cquad%5CLongrightarrow%5Cquad%0AK_S(0)=%5Cfrac%7B%5Csigma_w%5E2%7D%7B1-a%5E2%7D=%5Cfrac%7B1%7D%7B0.19%7D%5Capprox5.2632%20.%0A"></p>
+<div class="callout callout-style-default callout-note callout-titled" title="Why lag 0 needs its own step">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Why lag 0 needs its own step
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Multiplying by <img src="https://latex.codecogs.com/png.latex?s(n)"> instead, the same move as for <img src="https://latex.codecogs.com/png.latex?k%5Cge1">, gives <img src="https://latex.codecogs.com/png.latex?K_S(0)=a%5C,K_S(1)+E%5Bw(n)s(n)%5D">. Here the input term does <em>not</em> vanish: <img src="https://latex.codecogs.com/png.latex?E%5Bw(n)s(n)%5D=%5Csigma_w%5E2">, because <img src="https://latex.codecogs.com/png.latex?s(n)"> contains <img src="https://latex.codecogs.com/png.latex?w(n)">. With <img src="https://latex.codecogs.com/png.latex?K_S(1)=a%5C,K_S(0)"> this route reaches the same result; the factor <img src="https://latex.codecogs.com/png.latex?a%5E2"> then appears as two successive factors of <img src="https://latex.codecogs.com/png.latex?a">.</p>
+</div>
+</div>
+<p>Together,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AK_S(k)=%5Cfrac%7B%5Csigma_w%5E2%7D%7B1-a%5E2%7D%5C,a%5E%7B%7Ck%7C%7D%5Capprox5.2632%5C,(0.9)%5E%7B%7Ck%7C%7D,%0A"></p>
+<p>an even function of the lag.</p>
+</section>
+<section id="observation-autocovariance" class="level2" data-number="11.2">
+<h2 data-number="11.2" class="anchored" data-anchor-id="observation-autocovariance"><span class="header-section-number">11.2</span> Observation autocovariance</h2>
+<p><img src="https://latex.codecogs.com/png.latex?%0AK_X(k)=K_S(k)+K_N(k),%5Cqquad%20K_N(k)=%5Csigma_v%5E2%5C,%5Cdelta(k),%0A"></p>
+<p>so <img src="https://latex.codecogs.com/png.latex?K_X(0)=5.2632+0.1=5.3632"> and <img src="https://latex.codecogs.com/png.latex?K_X(k)=K_S(k)"> for <img src="https://latex.codecogs.com/png.latex?k%5Cneq0">.</p>
+</section>
+<section id="the-linear-system" class="level2" data-number="11.3">
+<h2 data-number="11.3" class="anchored" data-anchor-id="the-linear-system"><span class="header-section-number">11.3</span> The linear system</h2>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20K_X=%0A%5Cbegin%7Bbmatrix%7D%0A5.3632%20&amp;%204.7368%20&amp;%204.2632%20&amp;%203.8368%20&amp;%203.4532%5C%5C%0A4.7368%20&amp;%205.3632%20&amp;%204.7368%20&amp;%204.2632%20&amp;%203.8368%5C%5C%0A4.2632%20&amp;%204.7368%20&amp;%205.3632%20&amp;%204.7368%20&amp;%204.2632%5C%5C%0A3.8368%20&amp;%204.2632%20&amp;%204.7368%20&amp;%205.3632%20&amp;%204.7368%5C%5C%0A3.4532%20&amp;%203.8368%20&amp;%204.2632%20&amp;%204.7368%20&amp;%205.3632%0A%5Cend%7Bbmatrix%7D,%0A%5Cqquad%0A%5Cmathbf%20k_S(0)=%0A%5Cbegin%7Bbmatrix%7D5.2632%5C%5C4.7368%5C%5C4.2632%5C%5C3.8368%5C%5C3.4532%5Cend%7Bbmatrix%7D.%0A"></p>
+<p>The two differ only on the diagonal: the noise adds <img src="https://latex.codecogs.com/png.latex?%5Csigma_v%5E2"> to <img src="https://latex.codecogs.com/png.latex?K_X(0)"> and nothing else.</p>
+</section>
+<section id="solution-and-checks" class="level2" data-number="11.4">
+<h2 data-number="11.4" class="anchored" data-anchor-id="solution-and-checks"><span class="header-section-number">11.4</span> Solution and checks</h2>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20h=%5Cmathbf%20K_X%5E%7B-1%7D%5Cmathbf%20k_S(0)%5Capprox%0A%5Cbegin%7Bbmatrix%7D0.9148%5C%5C0.0701%5C%5C0.0054%5C%5C0.0004%5C%5C0.0000%5Cend%7Bbmatrix%7D,%0A%5Cqquad%0A%5Ctext%7BMSE%7D=K_S(0)-%5Cmathbf%20k_S(0)%5E%7B%5Ctop%7D%5Cmathbf%20h%5Capprox5.2632-5.1717=0.0915%20.%0A"></p>
+<p>Three sanity checks:</p>
+<ol type="1">
+<li>Using the newest sample as it is, <img src="https://latex.codecogs.com/png.latex?%5Chat%20s=x(L_f)"> (taps <img src="https://latex.codecogs.com/png.latex?%5B1,0,0,0,0%5D">), has error <img src="https://latex.codecogs.com/png.latex?%5Csigma_v%5E2=0.1">. The optimum must do at least as well, and <img src="https://latex.codecogs.com/png.latex?0.0915%3C0.1">.</li>
+<li>For filtering in white noise, <img src="https://latex.codecogs.com/png.latex?%5Ctext%7BMSE%7D=%5Csigma_v%5E2%5C,h(0)">. Proof: the <img src="https://latex.codecogs.com/png.latex?l=0"> row of the system reads <img src="https://latex.codecogs.com/png.latex?K_S(0)=%5Csum_k%20K_X(k)h(k)=%5Csum_k%20K_S(k)h(k)+%5Csigma_v%5E2h(0)">, so <img src="https://latex.codecogs.com/png.latex?%5Ctext%7BMSE%7D=K_S(0)-%5Csum_k%20h(k)K_S(k)=%5Csigma_v%5E2h(0)">. Here <img src="https://latex.codecogs.com/png.latex?0.1%5Ctimes0.9148=0.0915">. Combined with check 1, it also shows <img src="https://latex.codecogs.com/png.latex?h(0)%5Cle1">.</li>
+<li>A single tap (<img src="https://latex.codecogs.com/png.latex?L=1">) gives <img src="https://latex.codecogs.com/png.latex?h(0)=K_S(0)/K_X(0)=0.9814"> and MSE <img src="https://latex.codecogs.com/png.latex?=0.0981">. Five taps lower it to <img src="https://latex.codecogs.com/png.latex?0.0915">, and taps beyond the third change nothing visible.</li>
+</ol>
+<p>What the solution means:</p>
+<ul>
+<li>The SNR is high (<img src="https://latex.codecogs.com/png.latex?K_S(0)/%5Csigma_v%5E2%5Capprox53">), so the newest sample is almost the answer; the older samples add small corrections that average out noise.</li>
+<li>The taps decay geometrically (ratio about <img src="https://latex.codecogs.com/png.latex?0.077">). An AR(1) signal is Markov, so the past matters only through the most recent values.</li>
+<li>In frequency, <img src="https://latex.codecogs.com/png.latex?%7CH(e%5E%7Bj%5Comega%7D)%7C"> falls from about <img src="https://latex.codecogs.com/png.latex?0.99"> at <img src="https://latex.codecogs.com/png.latex?%5Comega=0"> to <img src="https://latex.codecogs.com/png.latex?0.85"> at <img src="https://latex.codecogs.com/png.latex?%5Comega=%5Cpi">: a mild low-pass filter. The AR(1) signal concentrates its power at low frequencies while the white noise is flat, so the filter attenuates where the noise dominates.</li>
+</ul>
+<div id="cell-fig-taps" class="cell" data-execution_count="4">
+<div class="cell-output cell-output-display">
+<div id="fig-taps" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-taps-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://dreamian.github.io/study/communication/random-signal-theory/12-linear-waveform-estimation-wiener_files/figure-html/fig-taps-output-1.png" width="740" height="261" class="figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-taps-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3: The FIR Wiener filter for filtering (<img src="https://latex.codecogs.com/png.latex?%5Cell_e=0">, <img src="https://latex.codecogs.com/png.latex?L=5">). Left: taps, with <img src="https://latex.codecogs.com/png.latex?h(k)"> the weight on the sample <img src="https://latex.codecogs.com/png.latex?k"> steps before <img src="https://latex.codecogs.com/png.latex?L_f">. Right: magnitude response, a mild low-pass.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="same-window-different-targets" class="level2" data-number="11.5">
+<h2 data-number="11.5" class="anchored" data-anchor-id="same-window-different-targets"><span class="header-section-number">11.5</span> Same window, different targets</h2>
+<p>Only the right-hand side <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20k_S(%5Cell_e)"> depends on <img src="https://latex.codecogs.com/png.latex?%5Cell_e">; the matrix and the form of the estimator stay the same.</p>
+<div id="tbl-le" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-le-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;6: FIR Wiener filters (<img src="https://latex.codecogs.com/png.latex?L=5">) for different targets
+</figcaption>
+<div aria-describedby="tbl-le-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th><img src="https://latex.codecogs.com/png.latex?%5Cell_e"></th>
+<th>Regime</th>
+<th>Taps <img src="https://latex.codecogs.com/png.latex?h(0),%5Cdots,h(4)"> (newest first)</th>
+<th>MSE</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?-4"></td>
+<td>smoothing, target = oldest sample</td>
+<td>0.0000, 0.0004, 0.0054, 0.0701, 0.9148</td>
+<td>0.0915</td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?-2"></td>
+<td>smoothing, target in the middle</td>
+<td>0.0054, 0.0657, 0.8568, 0.0657, 0.0054</td>
+<td>0.0857</td>
+</tr>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?0"></td>
+<td>filtering</td>
+<td>0.9148, 0.0701, 0.0054, 0.0004, 0.0000</td>
+<td>0.0915</td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?+1"></td>
+<td>one-step prediction</td>
+<td>0.8233, 0.0631, 0.0048, 0.0004, 0.0000</td>
+<td>1.0741</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<ul>
+<li>The largest tap always sits on the sample nearest the target.</li>
+<li>Smoothing helps only when the target has samples on both sides. <img src="https://latex.codecogs.com/png.latex?%5Cell_e=-2"> gives the smallest error, while <img src="https://latex.codecogs.com/png.latex?%5Cell_e=-4"> is the mirror image of filtering (reversed taps, same error). Any interior target (<img src="https://latex.codecogs.com/png.latex?%5Cell_e=-1,-2,-3">) gives about <img src="https://latex.codecogs.com/png.latex?0.0857">: for a Markov signal, one neighbor on each side carries nearly all the information.</li>
+<li>Prediction: since <img src="https://latex.codecogs.com/png.latex?K_S(1+k)=a%5C,K_S(k)"> for <img src="https://latex.codecogs.com/png.latex?k%5Cge0">, we have <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20k_S(1)=a%5C,%5Cmathbf%20k_S(0)"> and therefore <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20h_%7B%5Ctext%7Bpred%7D%7D=a%5C,%5Cmathbf%20h_%7B%5Ctext%7Bfilt%7D%7D">: first estimate the present, then propagate it one step with <img src="https://latex.codecogs.com/png.latex?a">. The error is</li>
+</ul>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7BMSE%7D_%7B%5Ctext%7Bpred%7D%7D=K_S(0)-a%5E2%5C,%5Cmathbf%20h_%7B%5Ctext%7Bfilt%7D%7D%5E%7B%5Ctop%7D%5Cmathbf%20k_S(0)%0A=%5Csigma_w%5E2+a%5E2%5C,%5Ctext%7BMSE%7D_%7B%5Ctext%7Bfilt%7D%7D=1+0.81%5Ctimes0.0915%5Capprox1.074,%0A"></p>
+<p>the unpredictable new input <img src="https://latex.codecogs.com/png.latex?w(L_f+1)"> plus the filtering error carried forward.</p>
+<div id="cell-fig-targets" class="cell" data-execution_count="5">
+<div class="cell-output cell-output-display">
+<div id="fig-targets" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-targets-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://dreamian.github.io/study/communication/random-signal-theory/12-linear-waveform-estimation-wiener_files/figure-html/fig-targets-output-1.png" width="740" height="289" class="figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-targets-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;4: Taps of the FIR Wiener filter (<img src="https://latex.codecogs.com/png.latex?L=5">, window <img src="https://latex.codecogs.com/png.latex?%5B6,10%5D">) for three targets. The output time stays at <img src="https://latex.codecogs.com/png.latex?L_f=10">; only the target and therefore the taps move.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</section>
+</section>
+<section id="sec-summary" class="level1" data-number="12">
+<h1 data-number="12"><span class="header-section-number">12</span> Summary</h1>
+<div id="tbl-summary" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-summary-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;7: The whole chain at a glance
+</figcaption>
+<div aria-describedby="tbl-summary-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>Result</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Form</td>
+<td><img src="https://latex.codecogs.com/png.latex?%5Chat%20S(L_f+%5Cell_e)=%5Csum_k%20h%5E%7B%5Ccirc%7D(L_f,k)%5C,X(k)"></td>
+<td>output of a linear filter, read once at <img src="https://latex.codecogs.com/png.latex?L_f"></td>
+</tr>
+<tr class="even">
+<td>Optimality</td>
+<td><img src="https://latex.codecogs.com/png.latex?E%5Be%5C,X(k)%5D=0"> for all <img src="https://latex.codecogs.com/png.latex?k"></td>
+<td>the best estimate is a projection</td>
+</tr>
+<tr class="odd">
+<td>Wiener–Hopf</td>
+<td><img src="https://latex.codecogs.com/png.latex?K_%7BS%5Ctilde%20S%7D(L_f+%5Cell_e,k)=%5Csum_j%20K_X(j,k)%5C,h%5E%7B%5Ccirc%7D(L_f,j)"></td>
+<td>orthogonality with the estimator substituted</td>
+</tr>
+<tr class="even">
+<td>Error</td>
+<td><img src="https://latex.codecogs.com/png.latex?K_S(%5Cell,%5Cell)-%5Csum_k%20h%5E%7B%5Ccirc%7D(L_f,k)%5C,K_%7BS%5Ctilde%20S%7D(%5Cell,k)"></td>
+<td>Pythagoras (optimum only)</td>
+</tr>
+<tr class="odd">
+<td>Wiener</td>
+<td><img src="https://latex.codecogs.com/png.latex?h%5E%7B%5Ccirc%7D(L_f,k)=h(L_f-k)"></td>
+<td>under WSS the system is the same at every step</td>
+</tr>
+<tr class="even">
+<td>FIR</td>
+<td><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_X%5Cmathbf%20h=%5Cmathbf%20k_%7BS%5Ctilde%20S%7D(%5Cell_e)">, Toeplitz</td>
+<td>stack the <img src="https://latex.codecogs.com/png.latex?L"> equations; entries depend on lags only</td>
+</tr>
+<tr class="odd">
+<td>FIR error</td>
+<td><img src="https://latex.codecogs.com/png.latex?K_S(0)-%5Cmathbf%20k_S%5E%7B%5Ctop%7D%5Cmathbf%20K_X%5E%7B-1%7D%5Cmathbf%20k_S"></td>
+<td>minimum of the quadratic <img src="https://latex.codecogs.com/png.latex?J(%5Cmathbf%20h)"></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>In one line: the optimal linear estimate is the projection of the target onto the observations; stationarity makes that projection the same at every time step, which turns it into a fixed convolution whose taps solve a Toeplitz system.</p>
+
+
+</section>
+
+ ]]></description>
+  <guid>https://dreamian.github.io/study/communication/random-signal-theory/12-linear-waveform-estimation-wiener.html</guid>
+  <pubDate>Thu, 10 Dec 2026 15:00:00 GMT</pubDate>
+</item>
 <item>
   <title>Parameter Estimation III: Linear MMSE and Maximum Likelihood for Signals in Noise</title>
   <link>https://dreamian.github.io/study/communication/random-signal-theory/11-parameter-estimation-3.html</link>
@@ -14336,982 +15141,6 @@ Figure&nbsp;1: Witch of Agnesi with tangent at x = -1 (left); serpentine with ta
 
  ]]></description>
   <guid>https://dreamian.github.io/study/machine-learning/reinforcement-learning/rl-introduction.html</guid>
-  <pubDate>Thu, 15 Oct 2026 15:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>Stochastic Approximation</title>
-  <link>https://dreamian.github.io/study/machine-learning/reinforcement-learning/stochastic-approximation.html</link>
-  <description><![CDATA[ 
-
-
-
-
-<section id="sec-howto" class="level1" data-number="1">
-<h1 data-number="1"><span class="header-section-number">1</span> Usage</h1>
-<p>Each node is in the following order.</p>
-<ol type="1">
-<li><strong>Question</strong>: Node title.</li>
-<li><strong>Question to Think of First</strong>: A question to answer yourself before looking at the answer.</li>
-<li><strong>Answer</strong>: One or two sentences or a short expression.</li>
-<li><strong>Basis / Derivation</strong>: It is folded. Try writing on it yourself first, then unfold it.</li>
-<li><strong>Significance</strong>: It is folded. What this result enables in the subsequent stages.</li>
-<li><strong>↓ Go Down / ↑ Go Up</strong>: Child/Parent Node.</li>
-</ol>
-<p>For nodes marked with ✍, the guidance question is placed first, and the solution is folded separately.</p>
-<p>It is sufficient to understand this topic focusing on the <strong>results</strong>. We will not cover the proof of the convergence theorem, but will instead concentrate on verifying <strong>why each assumption is necessary</strong> through simple calculations.</p>
-<p>Common notation:</p>
-<ul>
-<li><img src="https://latex.codecogs.com/png.latex?H:%5Cmathbb%7BR%7D%5En%5Cto%5Cmathbb%7BR%7D%5En">, fixed point <img src="https://latex.codecogs.com/png.latex?x%5E*"> (<img src="https://latex.codecogs.com/png.latex?Hx%5E*=x%5E*">).</li>
-<li><img src="https://latex.codecogs.com/png.latex?%5Calpha_k(i)%5Cin%5B0,1%5D">: step size of the <img src="https://latex.codecogs.com/png.latex?i">th coordinate in the <img src="https://latex.codecogs.com/png.latex?k">th iteration (learning rate, innovation rate).</li>
-<li><img src="https://latex.codecogs.com/png.latex?w_k">: Noise, <img src="https://latex.codecogs.com/png.latex?s_k=Hx_k+w_k">: Observable noisy value.</li>
-<li><img src="https://latex.codecogs.com/png.latex?%5Cmathcal%7BF%7D_k">: Algorithm history up to step <img src="https://latex.codecogs.com/png.latex?k">.</li>
-<li><img src="https://latex.codecogs.com/png.latex?%5Cxi">: random variable, <img src="https://latex.codecogs.com/png.latex?%5Chat%5Cxi">: that sample.</li>
-<li><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%201">: A vector where all elements are 1.</li>
-</ul>
-<p>MDP notation: <img src="https://latex.codecogs.com/png.latex?(Tv)(s)=%5Cmax_a%5Cbig%5Br(s,a)+%5Cgamma%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)v(s')%5Cbig%5D">, <img src="https://latex.codecogs.com/png.latex?(T%5E%5Cpi%20v)(s)=r(s,%5Cpi(s))+%5Cgamma%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,%5Cpi(s))v(s')">.</p>
-</section>
-<section id="sec-tree" class="level1" data-number="2">
-<h1 data-number="2"><span class="header-section-number">2</span> Entire Tree</h1>
-<ul>
-<li><strong>0. Starting Point</strong>: Can the fixed-point problem be solved model-free? → Section&nbsp;3.1
-<ul>
-<li>What kind of fixed-point problem was VI·PI → Section&nbsp;3.1.1</li>
-</ul></li>
-<li><strong>I. Models of Stochastic Approximation</strong>
-<ul>
-<li>Deterministic repetitions and relaxation repetitions → Section&nbsp;4.1</li>
-<li>When <img src="https://latex.codecogs.com/png.latex?H"> is unknown: Repeat with noisy observation → Section&nbsp;4.2
-<ul>
-<li>Reason why noise can disappear over time → Section&nbsp;4.2.1</li>
-</ul></li>
-</ul></li>
-<li><strong>II. Robbins–Monro</strong>
-<ul>
-<li>View Bellman equation as <img src="https://latex.codecogs.com/png.latex?x=%5Cmathbb%7BE%7D%5Bf(x,%5Cxi)%5D"> → Section&nbsp;5.1</li>
-<li>✍ Why is single-sample update SA, and why is noise average 0 → Section&nbsp;5.1.1</li>
-<li>✍ Which Bellman equation fits this form → Section&nbsp;5.1.2</li>
-</ul></li>
-<li><strong>III. Step size</strong>
-<ul>
-<li>Algorithms and step directions by coordinate → Section&nbsp;6.1</li>
-<li>✍ Constant step size: Variance remains → Section&nbsp;6.1.1</li>
-<li>If you shrink too fast: cannot escape → Section&nbsp;6.1.2</li>
-<li>Two conditions <img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha=%5Cinfty">, <img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha%5E2%3C%5Cinfty"> → Section&nbsp;6.2
-<ul>
-<li>The sum of ✍ <img src="https://latex.codecogs.com/png.latex?1/(k+1)"> diverges and the sum of squares converges → Section&nbsp;6.2.1</li>
-<li>If ✍ <img src="https://latex.codecogs.com/png.latex?%5Calpha_k=1/(k+1)"> then SA is the sample mean → Section&nbsp;6.2.2</li>
-<li>If you write the roles of the two conditions accurately → Section&nbsp;6.2.3</li>
-</ul></li>
-</ul></li>
-<li><strong>IV. Noise Conditions</strong> → Section&nbsp;7.1
-<ul>
-<li>history What goes into <img src="https://latex.codecogs.com/png.latex?%5Cmathcal%20F_k"> → Section&nbsp;7.1.1</li>
-<li>✍ Do noises in Robbins–Monroe and Q-learning satisfy the conditions? → Section&nbsp;7.1.2</li>
-</ul></li>
-<li><strong>V. Convergence Theorem</strong>
-<ul>
-<li>Convergence under contraction → Section&nbsp;8.1</li>
-<li>Convergence under monotonicity → Section&nbsp;8.2
-<ul>
-<li>✍ What does assumption (3) mean → Section&nbsp;8.2.1</li>
-<li>✍ Does the Bellman operator satisfy the assumptions of the two theorems? → Section&nbsp;8.2.2</li>
-</ul></li>
-</ul></li>
-<li><strong>VI. Cleanup</strong> → Section&nbsp;9.1</li>
-</ul>
-</section>
-<section id="sec-part0" class="level1" data-number="3">
-<h1 data-number="3"><span class="header-section-number">3</span> 0. Starting point</h1>
-<section id="sec-sa0" class="level2" data-number="3.1">
-<h2 data-number="3.1" class="anchored" data-anchor-id="sec-sa0"><span class="header-section-number">3.1</span> Can the fixed-point problem be solved model-free?</h2>
-<p><strong>First question to consider.</strong> Where exactly was the transition probability <img src="https://latex.codecogs.com/png.latex?p"> used at each step of VI and PI? If you do not know <img src="https://latex.codecogs.com/png.latex?p">Z and can only obtain the transition sample <img src="https://latex.codecogs.com/png.latex?(s,a,r,s')">, what can be used to replace it?</p>
-<p><strong>Answer.</strong> VI and PI are both methods for solving the <strong>fixed-point problem</strong>. And the model is placed in the <strong>expected value</strong> position, <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)(%5Ccdot)">, inside the Bellman operator. The expected value can be approximated by samples. However, a single sample can differ significantly from the expected value. Therefore, stochastic approximation (SA) is designed so that this error (noise) is averaged out and disappears through iteration.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctextbf%7BKey%20question:%20%7D%20%5Ctext%7BHow%20can%20we%20solve%20fixed%20point%20problems%20in%20a%20model-free%20manner?%7D%0A"></p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-1-contents" aria-controls="callout-1" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-1" class="callout-1-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>SA is the theoretical framework for value-based RL algorithms (TD, Q-learning). Subsequently, Q-learning is derived as “applying Robbins–Monroe SA to the Bellman equation for <img src="https://latex.codecogs.com/png.latex?Q%5E*">” → Section&nbsp;5.1.2</p>
-</div>
-</div>
-</div>
-<p><strong>↓ Scroll Down</strong>: Section&nbsp;3.1.1</p>
-<section id="sec-sa0a" class="level3" data-number="3.1.1">
-<h3 data-number="3.1.1" class="anchored" data-anchor-id="sec-sa0a"><span class="header-section-number">3.1.1</span> What kind of fixed-point problem was VI·PI?</h3>
-<p><strong>Answer.</strong></p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Ctext%7B%EC%A0%95%EC%B1%85%20%ED%8F%89%EA%B0%80:%7D%5Cquad%20&amp;%20v=T%5E%5Cpi%20v%0A&amp;&amp;%5CLongleftrightarrow%5Cquad%20v(s)=r(s,%5Cpi(s))+%5Cgamma%5Ctextstyle%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,%5Cpi(s))%5C,v(s'),%5C%5C%0A%5Ctext%7B%EC%B5%9C%EC%A0%81%EC%84%B1%20%EB%B0%A9%EC%A0%95%EC%8B%9D:%7D%5Cquad%20&amp;%20v=Tv%0A&amp;&amp;%5CLongleftrightarrow%5Cquad%20v(s)=%5Cmax_a%5CBig%5Br(s,a)+%5Cgamma%5Ctextstyle%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)%5C,v(s')%5CBig%5D.%0A%5Cend%7Baligned%7D%0A"></p>
-<p><img src="https://latex.codecogs.com/png.latex?T%5E%5Cpi"> is an affine operator, and <img src="https://latex.codecogs.com/png.latex?T"> is a non-linear operator because of <img src="https://latex.codecogs.com/png.latex?%5Cmax">. Both are contractions of <img src="https://latex.codecogs.com/png.latex?%5C%7C%5Ccdot%5C%7C_%5Cinfty"> to <img src="https://latex.codecogs.com/png.latex?%5Cgamma">. Therefore, by the Banach fixed point theorem, <img src="https://latex.codecogs.com/png.latex?v_%7Bk+1%7D=Tv_k"> (or <img src="https://latex.codecogs.com/png.latex?T%5E%5Cpi%20v_k">) converges to the unique fixed point. However, <img src="https://latex.codecogs.com/png.latex?p"> is required for each application of the operator.</p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-2-contents" aria-controls="callout-2" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-2" class="callout-2-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>If PI’s policy improvement phase uses <img src="https://latex.codecogs.com/png.latex?Q%5E%5Cpi">, it becomes <img src="https://latex.codecogs.com/png.latex?%5Cpi'(s)%5Cin%5Carg%5Cmax_aQ%5E%5Cpi(s,a)">, causing the model to disappear. The remaining problem is the <strong>evaluation phase and VI fixed point calculation</strong>. SA targets precisely this area.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;3.1</p>
-</section>
-</section>
-</section>
-<section id="sec-partI" class="level1" data-number="4">
-<h1 data-number="4"><span class="header-section-number">4</span> I. Model of Stochastic Approximation</h1>
-<section id="sec-sa1" class="level2" data-number="4.1">
-<h2 data-number="4.1" class="anchored" data-anchor-id="sec-sa1"><span class="header-section-number">4.1</span> Deterministic repetitions and relaxation repetitions</h2>
-<p><strong>Questions to consider first.</strong> Do <img src="https://latex.codecogs.com/png.latex?x_%7Bk+1%7D=Hx_k"> and <img src="https://latex.codecogs.com/png.latex?x_%7Bk+1%7D=(1-%5Calpha_k)x_k+%5Calpha_kHx_k"> have the same fixed point? If <img src="https://latex.codecogs.com/png.latex?H"> is a contraction of <img src="https://latex.codecogs.com/png.latex?%5Cbeta">, is the mapping of the second iteration also a contraction?</p>
-<p><strong>Answer.</strong> The two deterministic iterations for the general fixed-point problem <img src="https://latex.codecogs.com/png.latex?Hx=x"> are as follows.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0Ax_%7Bk+1%7D=Hx_k,%5Cqquad%0Ax_%7Bk+1%7D=(1-%5Calpha_k)x_k+%5Calpha_kHx_k,%5Cquad%20%5Calpha_k%5Cin(0,1%5D.%0A"></p>
-<p>The second equation is a weighted average with <strong>weights of <img src="https://latex.codecogs.com/png.latex?1-%5Calpha_k"> for the previous estimate and <img src="https://latex.codecogs.com/png.latex?Hx_k"> for the new information <img src="https://latex.codecogs.com/png.latex?%5Calpha_k"></strong>. The fixed points of the two iterations are the same, and if <img src="https://latex.codecogs.com/png.latex?H"> is a reduction, both converge to <img src="https://latex.codecogs.com/png.latex?x%5E*">.</p>
-<div class="callout callout-style-default callout-note callout-titled" title="Basis">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-3-contents" aria-controls="callout-3" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Basis
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-3" class="callout-3-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Let’s set the constant <img src="https://latex.codecogs.com/png.latex?%5Calpha"> to <img src="https://latex.codecogs.com/png.latex?H_%5Calpha:=(1-%5Calpha)I+%5Calpha%20H">.</p>
-<ul>
-<li><strong>The fixed point is the same</strong>: <img src="https://latex.codecogs.com/png.latex?H_%5Calpha%20x=x%20%5Ciff%20%5Calpha(Hx-x)=0%20%5Ciff%20Hx=x">.</li>
-<li><strong>Reduction Factor</strong>: If <img src="https://latex.codecogs.com/png.latex?H"> is <img src="https://latex.codecogs.com/png.latex?%5C%7C%5Ccdot%5C%7C">-reduction for <img src="https://latex.codecogs.com/png.latex?%5Cbeta"> <img src="https://latex.codecogs.com/png.latex?%0A%5C%7CH_%5Calpha%20x-H_%5Calpha%20y%5C%7C%5Cle(1-%5Calpha)%5C%7Cx-y%5C%7C+%5Calpha%5Cbeta%5C%7Cx-y%5C%7C=%5Cbig(1-%5Calpha(1-%5Cbeta)%5Cbig)%5C%7Cx-y%5C%7C.%0A"> Since <img src="https://latex.codecogs.com/png.latex?1-%5Calpha(1-%5Cbeta)%3C1">, <img src="https://latex.codecogs.com/png.latex?H_%5Calpha"> is also a reduction. As the coefficients approach 1 more than <img src="https://latex.codecogs.com/png.latex?%5Cbeta">, convergence slows down in deterministic cases.</li>
-</ul>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-4-contents" aria-controls="callout-4" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-4" class="callout-4-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>In critical cases, there seems to be no reason to use relaxation iterations. However, the situation changes if you use a noisy value instead of <img src="https://latex.codecogs.com/png.latex?Hx_k">. In that case, <img src="https://latex.codecogs.com/png.latex?%5Calpha_k"> becomes the handle that determines <strong>how much to trust the noise</strong>. This is the core of SA → Section&nbsp;4.2</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;3.1</p>
-</section>
-<section id="sec-sa2" class="level2" data-number="4.2">
-<h2 data-number="4.2" class="anchored" data-anchor-id="sec-sa2"><span class="header-section-number">4.2</span> When <img src="https://latex.codecogs.com/png.latex?H"> is unknown: Repeat with noisy observations</h2>
-<p><strong>First question to consider.</strong> When <img src="https://latex.codecogs.com/png.latex?Hx_k"> cannot be calculated exactly, what must be assumed to be accessible in order to continue the iteration?</p>
-<p><strong>Answer.</strong> Consider the case where the structure of <img src="https://latex.codecogs.com/png.latex?H"> is completely unknown or it is difficult to calculate <img src="https://latex.codecogs.com/png.latex?Hx_k"> accurately. Instead, assume that access to the following random variables is available.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0As_k=Hx_k+w_k,%5Cqquad%20w_k:%5Ctext%7B%20random%20noise%7D.%0A"></p>
-<p><img src="https://latex.codecogs.com/png.latex?Hx_k"> and <img src="https://latex.codecogs.com/png.latex?w_k"> are not observed individually, and only their sum <img src="https://latex.codecogs.com/png.latex?s_k"> is observed. If <img src="https://latex.codecogs.com/png.latex?s_k"> is substituted for <img src="https://latex.codecogs.com/png.latex?Hx_k"> in the relaxation iteration, it becomes a <strong>stochastic approximation algorithm</strong>.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0Ax_%7Bk+1%7D:=(1-%5Calpha_k)x_k+%5Calpha_k%5Cunderbrace%7B(Hx_k+w_k)%7D_%7Bs_k%7D.%0A"></p>
-<ul>
-<li><img src="https://latex.codecogs.com/png.latex?s_k"> can often be obtained from sample data (simulations or experiments).</li>
-<li><img src="https://latex.codecogs.com/png.latex?s_k"> may be <strong>very different</strong> from <img src="https://latex.codecogs.com/png.latex?Hx_k">.</li>
-<li>However, if appropriate conditions are applied to the noise <img src="https://latex.codecogs.com/png.latex?w_k">, the difference does not significantly affect the calculation of <img src="https://latex.codecogs.com/png.latex?x%5E*"> in the long run.</li>
-</ul>
-<p><strong>↓ Down</strong>: Section&nbsp;4.2.1 <strong>↑ Up</strong>: Section&nbsp;3.1</p>
-<section id="sec-sa2a" class="level3" data-number="4.2.1">
-<h3 data-number="4.2.1" class="anchored" data-anchor-id="sec-sa2a"><span class="header-section-number">4.2.1</span> Reasons why noise can disappear over time</h3>
-<p><strong>Answer.</strong> If the update equation is written by separating it into the movement direction and noise, it is as follows.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0Ax_%7Bk+1%7D=x_k+%5Calpha_k%5Cunderbrace%7B(Hx_k-x_k)%7D_%7B%5Ctext%7B%ED%8F%89%EA%B7%A0%EC%A0%81%20%EB%B0%A9%ED%96%A5%7D%7D+%5Calpha_k%5Cunderbrace%7Bw_k%7D_%7B%5Ctext%7B%EC%9E%A1%EC%9D%8C%7D%7D.%0A"></p>
-<p>When accumulated up to the step <img src="https://latex.codecogs.com/png.latex?k">, the contribution of noise is in the form <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bj%3Ck%7D%5Calpha_jw_j">. If the conditional mean of the noise is 0, this sum is a <strong>martingale</strong>. Therefore, they cancel each other out, and if the step size decreases sufficiently quickly, the tail goes to 0. On the other hand, the contribution in the average direction <img src="https://latex.codecogs.com/png.latex?Hx_k-x_k"> continues to accumulate in proportion to <img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha_k">. Eventually, the noise is averaged out and disappears, and the trajectory follows a deterministic iteration.</p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-5-contents" aria-controls="callout-5" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-5" class="callout-5-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>This intuition directly translates into two types of assumptions. The <strong>noise side</strong> is a conditional mean of 0 and bounded variance → Section&nbsp;7.1. The <strong>step size side</strong> is that the average direction accumulates endlessly (<img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha=%5Cinfty">), and the noise is tamed (<img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha%5E2%3C%5Cinfty">) → Section&nbsp;6.2</li>
-<li>When viewed as a small <img src="https://latex.codecogs.com/png.latex?%5Calpha_k">, the locus follows the ODE <img src="https://latex.codecogs.com/png.latex?%5Cdot%20x=Hx-x"> (ODE method). If <img src="https://latex.codecogs.com/png.latex?H"> is a contraction, the equilibrium point <img src="https://latex.codecogs.com/png.latex?x%5E*"> of this ODE is globally asymptotically stable.</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;4.2</p>
-</section>
-</section>
-</section>
-<section id="sec-partII" class="level1" data-number="5">
-<h1 data-number="5"><span class="header-section-number">5</span> II. Robbins–Monro</h1>
-<section id="sec-sa3" class="level2" data-number="5.1">
-<h2 data-number="5.1" class="anchored" data-anchor-id="sec-sa3"><span class="header-section-number">5.1</span> Viewing the Bellman equation as <img src="https://latex.codecogs.com/png.latex?x=%5Cmathbb%7BE%7D%5Bf(x,%5Cxi)%5D"></h2>
-<p><strong>First question to consider.</strong> When the expected value is unknown, what is the simplest way to approximate it using <img src="https://latex.codecogs.com/png.latex?N"> samples? What is the problem with using that method in every iteration?</p>
-<p><strong>Answer.</strong> View the Bellman equation in the following abstract form.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0Ax=%5Cmathbb%7BE%7D%5Bf(x,%5Cxi)%5D,%5Cqquad%20%5Cxi:%5Ctext%7B%20%ED%99%95%EB%A5%A0%20%EB%B3%80%EC%88%98%7D.%0A"></p>
-<p>Given sample <img src="https://latex.codecogs.com/png.latex?%5C%7B%5Chat%5Cxi_1,%5Cdots,%5Chat%5Cxi_N%5C%7D">, the process can be repeated by replacing the expected value with the sample mean.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0Ax_%7Bk+1%7D:=(1-%5Calpha_k)x_k+%5Calpha_k%5Cfrac1N%5Csum_%7Bi=1%7D%5ENf(x_k,%5Chat%5Cxi_i).%0A"></p>
-<p>However, since <img src="https://latex.codecogs.com/png.latex?N"> must be evaluated in every iteration, computational efficiency is poor if <img src="https://latex.codecogs.com/png.latex?N"> is large. Therefore, <strong>only one sample is used per iteration</strong>.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cboxed%7B%5C,x_%7Bk+1%7D:=(1-%5Calpha_k)x_k+%5Calpha_kf(x_k,%5Chat%5Cxi_k)%5C,%7D%5Cqquad%5Ctext%7B(Robbins%E2%80%93Monro%20%EC%95%8C%EA%B3%A0%EB%A6%AC%EC%A6%98)%7D%0A"></p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance: Relationship with SGD">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-6-contents" aria-controls="callout-6" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance: Relationship with SGD
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-6" class="callout-6-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Robbins–Monro is originally an algorithm <img src="https://latex.codecogs.com/png.latex?x_%7Bk+1%7D=x_k-%5Calpha_kG(x_k,%5Chat%5Cxi_k)"> that finds the roots of <img src="https://latex.codecogs.com/png.latex?g(x):=%5Cmathbb%7BE%7D%5BG(x,%5Cxi)%5D=0">. To transform this into a fixed-point form, one can set it to <img src="https://latex.codecogs.com/png.latex?Hx:=x-g(x)">. In particular, if it is <img src="https://latex.codecogs.com/png.latex?G=%5Cnabla_xF">, it becomes <strong>SGD</strong> that minimizes <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5BF(x,%5Cxi)%5D">. Therefore, the step size condition of SGD and the step size condition of SA share the same root.</p>
-</div>
-</div>
-</div>
-<p><strong>↓ Down</strong>: Section&nbsp;5.1.1 · Section&nbsp;5.1.2 <strong>↑ Up</strong>: Section&nbsp;3.1</p>
-<section id="sec-sa3a" class="level3" data-number="5.1.1">
-<h3 data-number="5.1.1" class="anchored" data-anchor-id="sec-sa3a"><span class="header-section-number">5.1.1</span> ✍ Why is single-sample update SA, and why is the noise mean 0?</h3>
-<p>Guide Question:</p>
-<ol type="1">
-<li>To fit the Robbins–Monro expression into the form <img src="https://latex.codecogs.com/png.latex?x_%7Bk+1%7D=(1-%5Calpha_k)x_k+%5Calpha_k(Hx_k+w_k)">, what should <img src="https://latex.codecogs.com/png.latex?Hx_k"> and <img src="https://latex.codecogs.com/png.latex?w_k"> be defined as, respectively?</li>
-<li>If <img src="https://latex.codecogs.com/png.latex?%5Chat%5Cxi_k"> is drawn from the same distribution as <img src="https://latex.codecogs.com/png.latex?%5Cxi"> independently of the past, what is the conditional mean of <img src="https://latex.codecogs.com/png.latex?w_k"> when <img src="https://latex.codecogs.com/png.latex?x_k"> is given?</li>
-</ol>
-<div class="callout callout-style-default callout-note callout-titled" title="Solution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-7-contents" aria-controls="callout-7" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Solution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-7" class="callout-7-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p><strong>1.</strong> <img src="https://latex.codecogs.com/png.latex?%0AHx_k:=%5Cmathbb%7BE%7D%5Bf(x_k,%5Cxi)%5D,%5Cqquad%0Aw_k:=f(x_k,%5Chat%5Cxi_k)-%5Cmathbb%7BE%7D%5Bf(x_k,%5Cxi)%5D.%0A"> Then <img src="https://latex.codecogs.com/png.latex?Hx_k+w_k=f(x_k,%5Chat%5Cxi_k)">, so Robbins–Monro is a special case of SA. Here, the expected value is taken only for <img src="https://latex.codecogs.com/png.latex?%5Cxi">, while fixing <img src="https://latex.codecogs.com/png.latex?x_k">.</p>
-<p><strong>2.</strong> <img src="https://latex.codecogs.com/png.latex?x_k"> is measurable with respect to <img src="https://latex.codecogs.com/png.latex?%5Cmathcal%20F_k"> and since <img src="https://latex.codecogs.com/png.latex?%5Chat%5Cxi_k%5Cperp%5Cmathcal%20F_k"> <img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbb%7BE%7D%5Bw_k%5Cmid%5Cmathcal%20F_k%5D=%5Cmathbb%7BE%7D%5Cbig%5Bf(x_k,%5Chat%5Cxi_k)%5Cmid%5Cmathcal%20F_k%5Cbig%5D-%5Cmathbb%7BE%7D%5Bf(x_k,%5Cxi)%5D=%5Cmathbb%7BE%7D%5Bf(x_k,%5Cxi)%5D-%5Cmathbb%7BE%7D%5Bf(x_k,%5Cxi)%5D=0.%0A"></p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-8-contents" aria-controls="callout-8" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-8" class="callout-8-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Among the noise conditions of SA, “conditional mean 0(Section&nbsp;7.1)” is not an artificial assumption. <strong>It holds automatically if the expected value is substituted with a sample</strong>. It is sufficient that the sample is drawn without bias.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;5.1</p>
-</section>
-<section id="sec-sa3b" class="level3" data-number="5.1.2">
-<h3 data-number="5.1.2" class="anchored" data-anchor-id="sec-sa3b"><span class="header-section-number">5.1.2</span> ✍ Which Bellman equation fits this form</h3>
-<p>Guide Question:</p>
-<ol type="1">
-<li>In Policy Evaluation <img src="https://latex.codecogs.com/png.latex?v=T%5E%5Cpi%20v">, if the coordinates corresponding to state <img src="https://latex.codecogs.com/png.latex?s">Z are written in the form <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5Bf(v,%5Cxi)%5D">, what are <img src="https://latex.codecogs.com/png.latex?%5Cxi"> and <img src="https://latex.codecogs.com/png.latex?f">?</li>
-<li>What is the order of <img src="https://latex.codecogs.com/png.latex?%5Cmax"> and the expected value in the optimality equation <img src="https://latex.codecogs.com/png.latex?v=Tv">? Can an unbiased estimate of <img src="https://latex.codecogs.com/png.latex?(Tv)(s)"> be made with a single sample?</li>
-<li>What is the order in the Bellman equation for <img src="https://latex.codecogs.com/png.latex?Q%5E*">?</li>
-</ol>
-<div class="callout callout-style-default callout-note callout-titled" title="Solution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-9-contents" aria-controls="callout-9" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Solution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-9" class="callout-9-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>If you set it to <strong>1.</strong> <img src="https://latex.codecogs.com/png.latex?%5Cxi=s'%5Csim%20p(%5Ccdot%5Cmid%20s,%5Cpi(s))">, <img src="https://latex.codecogs.com/png.latex?f(v,s')=r(s,%5Cpi(s))+%5Cgamma%20v(s')"> <img src="https://latex.codecogs.com/png.latex?%0Av(s)=%5Cmathbb%7BE%7D_%7Bs'%7D%5Cbig%5Br(s,%5Cpi(s))+%5Cgamma%20v(s')%5Cbig%5D.%0A"> Applying Robbins–Monro results in <img src="https://latex.codecogs.com/png.latex?v_%7Bk+1%7D(s)=(1-%5Calpha_k)v_k(s)+%5Calpha_k%5Cbig(r+%5Cgamma%20v_k(s')%5Cbig)">. This is TD(0).</p>
-<p><strong>2.</strong> <img src="https://latex.codecogs.com/png.latex?(Tv)(s)=%5Cmax_a%5Cmathbb%7BE%7D_%7Bs'%7D%5B%5Ccdots%5D">, i.e., <img src="https://latex.codecogs.com/png.latex?%5Cmax">, is <strong>outside</strong> the expected value. A single sample gives only <img src="https://latex.codecogs.com/png.latex?s'"> for a single action. If we take <img src="https://latex.codecogs.com/png.latex?%5Cmax"> for the single-sample estimate of each action, it becomes <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5B%5Cmax_a%5Chat%20q_a%5D%5Cge%5Cmax_a%5Cmathbb%7BE%7D%5B%5Chat%20q_a%5D"> due to the Jensen inequality, which is biased upward. Therefore, it does not fit this form.</p>
-<p><strong>3.</strong> <img src="https://latex.codecogs.com/png.latex?%0AQ%5E*(s,a)=%5Cmathbb%7BE%7D_%7Bs'%5Csim%20p(%5Ccdot%5Cmid%20s,a)%7D%5CBig%5Br(s,a)+%5Cgamma%5Cmax_%7Ba'%7DQ%5E*(s',a')%5CBig%5D.%0A"> This time, <img src="https://latex.codecogs.com/png.latex?%5Cmax"> is <strong>inside</strong> the expected value. Therefore, if we set <img src="https://latex.codecogs.com/png.latex?x=Q">, <img src="https://latex.codecogs.com/png.latex?%5Cxi=s'">, and <img src="https://latex.codecogs.com/png.latex?f(Q,s')=r(s,a)+%5Cgamma%5Cmax_%7Ba'%7DQ(s',a')">, it is exactly in the form <img src="https://latex.codecogs.com/png.latex?x=%5Cmathbb%7BE%7D%5Bf(x,%5Cxi)%5D">. If we apply Robbins–Monro, <img src="https://latex.codecogs.com/png.latex?%0AQ_%7Bk+1%7D(s,a)=(1-%5Calpha_k)Q_k(s,a)+%5Calpha_k%5CBig(r(s,a)+%5Cgamma%5Cmax_%7Ba'%7DQ_k(s',a')%5CBig).%0A"> This is Q-learning.</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-10-contents" aria-controls="callout-10" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-10" class="callout-10-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>There are two reasons why the value-based method learns <img src="https://latex.codecogs.com/png.latex?Q"> instead of <img src="https://latex.codecogs.com/png.latex?v">: (i) The policy can be extracted without a model. (ii) The optimality equation takes the form where <strong><img src="https://latex.codecogs.com/png.latex?%5Cmax"> is contained within the expectation</strong>, allowing Robbins–Monro to be applied directly.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;5.1</p>
-</section>
-</section>
-</section>
-<section id="sec-partIII" class="level1" data-number="6">
-<h1 data-number="6"><span class="header-section-number">6</span> III. Step size</h1>
-<section id="sec-sa4" class="level2" data-number="6.1">
-<h2 data-number="6.1" class="anchored" data-anchor-id="sec-sa4"><span class="header-section-number">6.1</span> Algorithms and step directions by coordinate</h2>
-<p><strong>Answer.</strong> If different step sizes are allowed for each coordinate, a typical SA is as follows.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0Ax_%7Bk+1%7D(i)=(1-%5Calpha_k(i))%5C,x_k(i)+%5Calpha_k(i)%5Cbig%5B(Hx_k)(i)+w_k(i)%5Cbig%5D.%0A"></p>
-<p>Assumption: For each <img src="https://latex.codecogs.com/png.latex?i">, there are infinitely many <img src="https://latex.codecogs.com/png.latex?%5Calpha_k(i)%3E0">Z and <img src="https://latex.codecogs.com/png.latex?k">. In other words, all coordinates are updated infinitely often.</p>
-<p>Rearranging gives <img src="https://latex.codecogs.com/png.latex?x_%7Bk+1%7D(i)=x_k(i)+%5Calpha_k(i)%5Cbig%5B(Hx_k)(i)-x_k(i)+w_k(i)%5Cbig%5D">. Therefore, the step direction is <img src="https://latex.codecogs.com/png.latex?(Hx_k)(i)-x_k(i)+w_k(i)">, and the remaining problem is how to choose <img src="https://latex.codecogs.com/png.latex?%5Calpha_k(i)">.</p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance: Asynchronous update">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-11-contents" aria-controls="callout-11" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance: Asynchronous update
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-11" class="callout-11-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>In Q-learning, the coordinates <img src="https://latex.codecogs.com/png.latex?i"> represent the pair <img src="https://latex.codecogs.com/png.latex?(s,a)">. In a single transition, only the visited coordinate <img src="https://latex.codecogs.com/png.latex?(s_k,a_k)"> is updated, while the remaining coordinate is <img src="https://latex.codecogs.com/png.latex?%5Calpha_k(i)=0">. Therefore, the assumption that “it is updated infinitely often” becomes the search condition that <strong>all <img src="https://latex.codecogs.com/png.latex?(s,a)"> are visited infinitely often</strong>. Since whether a coordinate is visited depends on the trajectory, the step size is also a random variable. This is the reason why “with a probability of 1” is attached to the subsequent condition.</p>
-</div>
-</div>
-</div>
-<p><strong>↓ Down</strong>: Section&nbsp;6.1.1 · Section&nbsp;6.1.2 <strong>↑ Up</strong>: Section&nbsp;3.1</p>
-<section id="sec-sa4a" class="level3" data-number="6.1.1">
-<h3 data-number="6.1.1" class="anchored" data-anchor-id="sec-sa4a"><span class="header-section-number">6.1.1</span> ✍ Constant step size: Variance remains</h3>
-<p>Let the coordinates <img src="https://latex.codecogs.com/png.latex?i"> be fixed, and let the variance of <img src="https://latex.codecogs.com/png.latex?w_k(i)">Z be <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2">, and let <img src="https://latex.codecogs.com/png.latex?w_k"> be independent of <img src="https://latex.codecogs.com/png.latex?x_k">.</p>
-<p>Guide Question:</p>
-<ol type="1">
-<li>When <img src="https://latex.codecogs.com/png.latex?%5Calpha_k(i)%5Cequiv%5Calpha">, what is the lower bound of <img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7BVar%7D(x_%7Bk+1%7D(i))">?</li>
-<li>In the simplest case, <img src="https://latex.codecogs.com/png.latex?Hx%5Cequiv%20c"> (constant, reduction factor 0), where do the mean and variance of the error <img src="https://latex.codecogs.com/png.latex?e_k:=x_k-c"> go?</li>
-</ol>
-<div class="callout callout-style-default callout-note callout-titled" title="Solution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-12-contents" aria-controls="callout-12" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Solution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-12" class="callout-12-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p><strong>1.</strong> <img src="https://latex.codecogs.com/png.latex?x_%7Bk+1%7D(i)=%5Cunderbrace%7B(1-%5Calpha)x_k(i)+%5Calpha(Hx_k)(i)%7D_%7BA_k%7D+%5Calpha%20w_k(i)">, and since <img src="https://latex.codecogs.com/png.latex?A_k"> is a function of <img src="https://latex.codecogs.com/png.latex?x_k">, it is independent of <img src="https://latex.codecogs.com/png.latex?w_k">. <img src="https://latex.codecogs.com/png.latex?%0A%5Coperatorname%7BVar%7D(x_%7Bk+1%7D(i))=%5Coperatorname%7BVar%7D(A_k)+%5Calpha%5E2%5Csigma%5E2%5C%20%5Cge%5C%20%5Calpha%5E2%5Csigma%5E2.%0A"> At every step, new noise adds variance by <img src="https://latex.codecogs.com/png.latex?%5Calpha%5E2%5Csigma%5E2">, so the variance cannot go to 0.</p>
-<p><strong>2.</strong> <img src="https://latex.codecogs.com/png.latex?e_%7Bk+1%7D=(1-%5Calpha)e_k+%5Calpha%20w_k"> is.</p>
-<ul>
-<li>Average: <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7De_k=(1-%5Calpha)%5Eke_0%5Cto0">.</li>
-<li>Variance: <img src="https://latex.codecogs.com/png.latex?V_%7Bk+1%7D=(1-%5Calpha)%5E2V_k+%5Calpha%5E2%5Csigma%5E2">, so the normal value is as follows. <img src="https://latex.codecogs.com/png.latex?%0AV_%5Cinfty=%5Cfrac%7B%5Calpha%5E2%5Csigma%5E2%7D%7B1-(1-%5Calpha)%5E2%7D=%5Cfrac%7B%5Calpha%5C,%5Csigma%5E2%7D%7B2-%5Calpha%7D%3E0.%0A"></li>
-</ul>
-<p>The average goes to <img src="https://latex.codecogs.com/png.latex?x%5E*">, but <img src="https://latex.codecogs.com/png.latex?x_k"> continues to move randomly within a radius <img src="https://latex.codecogs.com/png.latex?O(%5Csqrt%5Calpha%5C,%5Csigma)">Z around <img src="https://latex.codecogs.com/png.latex?x%5E*">.</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-13-contents" aria-controls="callout-13" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-13" class="callout-13-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>With a constant step size, it reaches the vicinity of <img src="https://latex.codecogs.com/png.latex?x%5E*"> at best and does not converge. For convergence to occur, it must be <img src="https://latex.codecogs.com/png.latex?%5Calpha_k%5Cto0">** so that the influence of noise eventually diminishes. Conversely, as <img src="https://latex.codecogs.com/png.latex?%5Calpha"> becomes smaller, the size of the vicinity <img src="https://latex.codecogs.com/png.latex?%5Csqrt%7B%5Calpha/(2-%5Calpha)%7D%5C,%5Csigma"> decreases, but the average error decreases slowly to <img src="https://latex.codecogs.com/png.latex?(1-%5Calpha)%5Ek">. This is the bias-variance trade-off of a constant step size. In non-stationary environments, a constant step size may actually be advantageous.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;6.1</p>
-</section>
-<section id="sec-sa4b" class="level3" data-number="6.1.2">
-<h3 data-number="6.1.2" class="anchored" data-anchor-id="sec-sa4b"><span class="header-section-number">6.1.2</span> If you shrink too fast: cannot escape</h3>
-<p><strong>First question to consider.</strong> If <img src="https://latex.codecogs.com/png.latex?%5Csum_k%5Calpha_k(i)=A%3C%5Cinfty"> and the step direction is bounded at <img src="https://latex.codecogs.com/png.latex?B">, how far can <img src="https://latex.codecogs.com/png.latex?x_k(i)"> go from <img src="https://latex.codecogs.com/png.latex?x_0(i)">?</p>
-<p><strong>Answer.</strong> If you accumulate the update formula</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%7Cx_k(i)-x_0(i)%7C%5Cle%5Csum_%7B%5Ctau=0%7D%5E%7Bk-1%7D%5Calpha_%5Ctau(i)%5C,%5Cbig%7C(Hx_%5Ctau)(i)-x_%5Ctau(i)+w_%5Ctau(i)%5Cbig%7C%5Cle%20A%5C,B.%0A"></p>
-<p>That is, <img src="https://latex.codecogs.com/png.latex?x_k"> cannot go beyond the fixed vicinity of radius <img src="https://latex.codecogs.com/png.latex?AB"> centered on <img src="https://latex.codecogs.com/png.latex?x_0">. If <img src="https://latex.codecogs.com/png.latex?x%5E*"> is outside of it, it cannot be reached.</p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-14-contents" aria-controls="callout-14" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-14" class="callout-14-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Reduce the step size, but the <strong>cumulative movable amount <img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha_k"></strong> must be infinite. This ensures that no matter how far the initial point is, it can sufficiently traverse the domain of <img src="https://latex.codecogs.com/png.latex?H"> and reach <img src="https://latex.codecogs.com/png.latex?x%5E*">. Combined with Section&nbsp;6.1.1, this becomes “Do not make it too big, nor too small too quickly.”</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;6.1</p>
-</section>
-</section>
-<section id="sec-sa5" class="level2" data-number="6.2">
-<h2 data-number="6.2" class="anchored" data-anchor-id="sec-sa5"><span class="header-section-number">6.2</span> Step size condition</h2>
-<p><strong>Answer.</strong> Assume that the following holds with a <strong>probability of 1</strong>.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7B(S1)%7D%5C%20%5C%20%5Csum_%7Bk=0%7D%5E%5Cinfty%5Calpha_k(i)=+%5Cinfty%5Cquad%5Cforall%20i,%0A%5Cqquad%0A%5Ctext%7B(S2)%7D%5C%20%5C%20%5Csum_%7Bk=0%7D%5E%5Cinfty%5Calpha_k(i)%5E2%3C+%5Cinfty%5Cquad%5Cforall%20i.%0A"></p>
-<ul>
-<li>(S1) prevents it from shrinking too quickly → prevents the inescapable problem (Section&nbsp;6.1.2).</li>
-<li>(S2) eventually causes it to decrease sufficiently quickly → prevents the residual variance problem (Section&nbsp;6.1.1).</li>
-</ul>
-<p>A representative example is <img src="https://latex.codecogs.com/png.latex?%5Calpha_k=1/(k+1)">.</p>
-<p><strong>↓ Down</strong>: Section&nbsp;6.2.1 · Section&nbsp;6.2.2 · Section&nbsp;6.2.3 <strong>↑ Up</strong>: Section&nbsp;3.1</p>
-<section id="sec-sa5a" class="level3" data-number="6.2.1">
-<h3 data-number="6.2.1" class="anchored" data-anchor-id="sec-sa5a"><span class="header-section-number">6.2.1</span> The sum of ✍ <img src="https://latex.codecogs.com/png.latex?1/(k+1)"> diverges, and the sum of squares converges.</h3>
-<p>If you set it to <img src="https://latex.codecogs.com/png.latex?n=k+1">, it is the same as looking at <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bn%5Cge1%7D1/n"> and <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bn%5Cge1%7D1/n%5E2">.</p>
-<p>Guide Question:</p>
-<ol type="1">
-<li>If the terms of <img src="https://latex.codecogs.com/png.latex?%5Csum%201/n"> are grouped into intervals <img src="https://latex.codecogs.com/png.latex?(2%5E%7Bm-1%7D,2%5Em%5D">, what is the sum of each group greater than or equal to?</li>
-<li>Can <img src="https://latex.codecogs.com/png.latex?1/n%5E2"> be pressed from above as a telescopic series term in <img src="https://latex.codecogs.com/png.latex?n%5Cge2">?</li>
-<li>When <img src="https://latex.codecogs.com/png.latex?%5Calpha_k=1/(k+1)%5Ep">, what is the range of <img src="https://latex.codecogs.com/png.latex?p"> that simultaneously satisfies (S1) and (S2)?</li>
-</ol>
-<div class="callout callout-style-default callout-note callout-titled" title="Solution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-15-contents" aria-controls="callout-15" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Solution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-15" class="callout-15-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p><strong>1.</strong> The interval <img src="https://latex.codecogs.com/png.latex?(2%5E%7Bm-1%7D,2%5Em%5D"> contains <img src="https://latex.codecogs.com/png.latex?2%5E%7Bm-1%7D"> terms, and each term is <img src="https://latex.codecogs.com/png.latex?%5Cge1/2%5Em">. Therefore, the sum of the group is <img src="https://latex.codecogs.com/png.latex?%5Cge1/2">. <img src="https://latex.codecogs.com/png.latex?%0A%5Csum_%7Bn=1%7D%5E%7B2%5EM%7D%5Cfrac1n%5C%20%5Cge%5C%201+%5Cfrac%20M2%5C%20%5Cxrightarrow%7BM%5Cto%5Cinfty%7D%5C%20%5Cinfty.%0A"> When compared using integrals, it is <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bn=1%7D%5EN1/n%5Cge%5Cint_1%5E%7BN+1%7Ddx/x=%5Cln(N+1)">. It diverges, but at a rate of <img src="https://latex.codecogs.com/png.latex?%5Cln%20N">, it diverges very slowly.</p>
-<p><strong>2.</strong> Since <img src="https://latex.codecogs.com/png.latex?n%5E2%3En(n-1)">, it is <img src="https://latex.codecogs.com/png.latex?%5Cdfrac1%7Bn%5E2%7D%3C%5Cdfrac1%7Bn-1%7D-%5Cdfrac1n">. When combined, the middle terms cancel out. <img src="https://latex.codecogs.com/png.latex?%0A%5Csum_%7Bn=1%7D%5EN%5Cfrac1%7Bn%5E2%7D%3C1+%5CBig(1-%5Cfrac1N%5CBig)%3C2.%0A"> The partial sum of the positive term series converges because it is monotonically increasing and bounded. The limit value <img src="https://latex.codecogs.com/png.latex?%5Cpi%5E2/6"> (Basel problem) is not required for the SA condition, and only the <strong>fact that it is finite</strong> is required.</p>
-<p><strong>3.</strong> By integral comparison, it is <img src="https://latex.codecogs.com/png.latex?%5Csum%20n%5E%7B-p%7D%3C%5Cinfty%5Ciff%20p%3E1">.</p>
-<ul>
-<li>To satisfy (S1), <img src="https://latex.codecogs.com/png.latex?p%5Cle1">.</li>
-<li>To satisfy (S2), <img src="https://latex.codecogs.com/png.latex?2p%3E1">.</li>
-</ul>
-<p>Therefore, it is <img src="https://latex.codecogs.com/png.latex?p%5Cin(1/2,%5C,1%5D">. <img src="https://latex.codecogs.com/png.latex?1/(k+1)"> is the right end of this interval, that is, the fastest decreasing case among the allowed ones.</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-16-contents" aria-controls="callout-16" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-16" class="callout-16-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>The key point of the grouping argument in problem 1 is that when the size of the term decreases by a factor of <img src="https://latex.codecogs.com/png.latex?1/2">, the number of terms increases by exactly double. Therefore, each group contributes a fixed amount. When squared, the size of the term decreases by a factor of <img src="https://latex.codecogs.com/png.latex?1/4"> and the number doubles, so the sum of the groups decreases in a geometric sequence. This is why <img src="https://latex.codecogs.com/png.latex?p=1"> is the boundary.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;6.2</p>
-</section>
-<section id="sec-sa5b" class="level3" data-number="6.2.2">
-<h3 data-number="6.2.2" class="anchored" data-anchor-id="sec-sa5b"><span class="header-section-number">6.2.2</span> If ✍ <img src="https://latex.codecogs.com/png.latex?%5Calpha_k=1/(k+1)">, then SA is the sample mean.</h3>
-<p>Let’s consider the simplest case, <img src="https://latex.codecogs.com/png.latex?f(x,%5Cxi)=%5Cxi">, that is, <img src="https://latex.codecogs.com/png.latex?x=%5Cmathbb%7BE%7D%5B%5Cxi%5D">.</p>
-<p>Guide Question:</p>
-<ol type="1">
-<li>If you solve <img src="https://latex.codecogs.com/png.latex?x_%7Bk+1%7D=%5Cfrac%7Bk%7D%7Bk+1%7Dx_k+%5Cfrac1%7Bk+1%7D%5Chat%5Cxi_k">, what is <img src="https://latex.codecogs.com/png.latex?x_k">? Where does <img src="https://latex.codecogs.com/png.latex?x_0"> go?</li>
-<li>If <img src="https://latex.codecogs.com/png.latex?%5Chat%5Cxi_j"> is iid and the variance is <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2">, what is <img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7BVar%7D(x_k)">? If we write this as <img src="https://latex.codecogs.com/png.latex?%5Calpha">?</li>
-</ol>
-<div class="callout callout-style-default callout-note callout-titled" title="Solution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-17-contents" aria-controls="callout-17" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Solution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-17" class="callout-17-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p><strong>1.</strong> Multiplying both sides by <img src="https://latex.codecogs.com/png.latex?k+1"> gives <img src="https://latex.codecogs.com/png.latex?(k+1)x_%7Bk+1%7D=kx_k+%5Chat%5Cxi_k">. Therefore, <img src="https://latex.codecogs.com/png.latex?kx_k=%5Csum_%7Bj=0%7D%5E%7Bk-1%7D%5Chat%5Cxi_j">, and (in <img src="https://latex.codecogs.com/png.latex?k=0">, the coefficient of <img src="https://latex.codecogs.com/png.latex?x_0"> becomes 0) <img src="https://latex.codecogs.com/png.latex?%0Ax_k=%5Cfrac1k%5Csum_%7Bj=0%7D%5E%7Bk-1%7D%5Chat%5Cxi_j%5Cqquad(k%5Cge1).%0A"> Since <img src="https://latex.codecogs.com/png.latex?%5Calpha_0=1"> is in the first update, the initial value is immediately erased. <img src="https://latex.codecogs.com/png.latex?x_k"> is the sample mean.</p>
-<p><strong>2.</strong> <img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7BVar%7D(x_k)=%5Csigma%5E2/k=%5Csigma%5E2%5Calpha_%7Bk-1%7D%5Cto0">. By the law of strong large numbers <img src="https://latex.codecogs.com/png.latex?x_k%5Cto%5Cmathbb%7BE%7D%5Cxi"> (probability 1).</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-18-contents" aria-controls="callout-18" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-18" class="callout-18-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>SA is a <strong>generalization of the method for iteratively (online) calculating the sample mean</strong>. <img src="https://latex.codecogs.com/png.latex?1/(k+1)"> is the choice that gives equal weight to all samples. Decreasing more slowly (<img src="https://latex.codecogs.com/png.latex?p%3C1">) gives greater weight to recent samples. This results in slightly larger variance in exchange for quickly forgetting the initial values and initial estimation errors. In the general case where <img src="https://latex.codecogs.com/png.latex?H"> depends on <img src="https://latex.codecogs.com/png.latex?x">, <img src="https://latex.codecogs.com/png.latex?Hx_k"> itself is inaccurate in the initial iterations, so <img src="https://latex.codecogs.com/png.latex?p%3C1"> is often actually better.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;6.2</p>
-</section>
-<section id="sec-sa5c" class="level3" data-number="6.2.3">
-<h3 data-number="6.2.3" class="anchored" data-anchor-id="sec-sa5c"><span class="header-section-number">6.2.3</span> If you write the roles of the two conditions accurately</h3>
-<p><strong>First question to consider.</strong> In the case of the scalar <img src="https://latex.codecogs.com/png.latex?Hx%5Cequiv%20c">, how is the error <img src="https://latex.codecogs.com/png.latex?e_k=x_k-c"> divided into the <strong>initial value term</strong> and the <strong>noise term</strong>?</p>
-<p><strong>Answer.</strong> If you solve <img src="https://latex.codecogs.com/png.latex?e_%7Bk+1%7D=(1-%5Calpha_k)e_k+%5Calpha_kw_k"></p>
-<p><img src="https://latex.codecogs.com/png.latex?%0Ae_k=%5Cunderbrace%7Be_0%5Cprod_%7Bj=0%7D%5E%7Bk-1%7D(1-%5Calpha_j)%7D_%7B%5Ctext%7B%EC%B4%88%EA%B8%B0%EA%B0%92%EC%9D%98%20%ED%9D%94%EC%A0%81%7D%7D%0A+%5Cunderbrace%7B%5Csum_%7Bj=0%7D%5E%7Bk-1%7D%5Calpha_jw_j%5Cprod_%7Bl=j+1%7D%5E%7Bk-1%7D(1-%5Calpha_l)%7D_%7B%5Ctext%7B%EB%88%84%EC%A0%81%20%EC%9E%A1%EC%9D%8C%7D%7D.%0A"></p>
-<ul>
-<li><strong>(S1) forgets initial value</strong>: <img src="https://latex.codecogs.com/png.latex?%5Cprod(1-%5Calpha_j)%5Cto0%5Ciff%5Csum%5Calpha_j=%5Cinfty">.</li>
-<li><strong>(S2) tames the cumulative noise to probability 1</strong>: the cumulative sum of the noise <img src="https://latex.codecogs.com/png.latex?M_k=%5Csum_%7Bj%3Ck%7D%5Calpha_jw_j"> converges to probability 1.</li>
-</ul>
-<div class="callout callout-style-default callout-note callout-titled" title="Basis">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-19-contents" aria-controls="callout-19" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Basis
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-19" class="callout-19-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Let’s call it <strong>(S1)</strong> <img src="https://latex.codecogs.com/png.latex?%5Calpha_j%5Cin%5B0,1)">.</p>
-<ul>
-<li>Since <img src="https://latex.codecogs.com/png.latex?1-%5Calpha%5Cle%20e%5E%7B-%5Calpha%7D">, it is <img src="https://latex.codecogs.com/png.latex?%5Cprod_%7Bj%3Ck%7D(1-%5Calpha_j)%5Cle%5Cexp%5Cbig(-%5Csum_%7Bj%3Ck%7D%5Calpha_j%5Cbig)">. Therefore, if it is <img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha=%5Cinfty">, the product goes to 0.</li>
-<li>Conversely, from <img src="https://latex.codecogs.com/png.latex?%5Calpha%5Cle1/2">, it becomes <img src="https://latex.codecogs.com/png.latex?%5Cln(1-%5Calpha)%5Cge-%5Calpha-%5Calpha%5E2">. Therefore, if it is <img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha%3C%5Cinfty">, the product has a positive lower bound.</li>
-</ul>
-<p>If <strong>(S2)</strong> <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5Bw_j%5Cmid%5Cmathcal%20F_j%5D=0"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5Bw_j%5E2%5Cmid%5Cmathcal%20F_j%5D%5Cle%5Csigma%5E2">, then <img src="https://latex.codecogs.com/png.latex?M_k"> is a martingale. Since the increments at different times are orthogonal, <img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbb%7BE%7D%5BM_k%5E2%5D=%5Csum_%7Bj%3Ck%7D%5Calpha_j%5E2%5C,%5Cmathbb%7BE%7D%5Bw_j%5E2%5D%5Cle%5Csigma%5E2%5Csum_j%5Calpha_j%5E2%3C%5Cinfty.%0A"> , that is, <img src="https://latex.codecogs.com/png.latex?M_k"> is a <img src="https://latex.codecogs.com/png.latex?L%5E2">-bounded martingale, and by the martingale convergence theorem, it converges to a probability of 1. Therefore, it is tail <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bj%5Cge%20J%7D%5Calpha_jw_j%5Cto0">. The amount of noise at late time points shaking the trajectory eventually becomes zero.</p>
-<p><strong>Mean squared error</strong> also becomes 0 through the same decomposition. The second moment of the noise term is <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2%5Csum_j%5Calpha_j%5E2%5Cprod_%7Bl%3Ej%7D(1-%5Calpha_l)%5E2">. Let’s split this sum in two at time point <img src="https://latex.codecogs.com/png.latex?J">. The part after <img src="https://latex.codecogs.com/png.latex?J"> can be reduced to <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2%5Csum_%7Bj%5Cge%20J%7D%5Calpha_j%5E2"> (S2). The part before <img src="https://latex.codecogs.com/png.latex?J"> is multiplied by <img src="https://latex.codecogs.com/png.latex?%5Cprod_%7Bl%5Cge%20J%7D(1-%5Calpha_l)%5E2%5Cto0"> and cancels out (S1).</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-20-contents" aria-controls="callout-20" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-20" class="callout-20-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Strictly speaking, if we only want mean square convergence, <img src="https://latex.codecogs.com/png.latex?%5Calpha_k%5Cto0"> and (S1) are sufficient. Where (S2) is essentially used is <strong>probability 1 convergence</strong>. The accumulated noise must converge to a single martingale for each locus to eventually follow a deterministic iteration. Therefore, the convergence theorem is described as “with probability 1” → Section&nbsp;8.1</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;6.2</p>
-</section>
-</section>
-</section>
-<section id="sec-partIV" class="level1" data-number="7">
-<h1 data-number="7"><span class="header-section-number">7</span> IV. Noise Conditions</h1>
-<section id="sec-sa6" class="level2" data-number="7.1">
-<h2 data-number="7.1" class="anchored" data-anchor-id="sec-sa6"><span class="header-section-number">7.1</span> What conditions are required for noise?</h2>
-<p><strong>Answer.</strong> For each <img src="https://latex.codecogs.com/png.latex?i"> and <img src="https://latex.codecogs.com/png.latex?k">, assume the following.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7B(N1)%7D%5C%20%5C%20%5Cmathbb%7BE%7D%5Bw_k(i)%5Cmid%5Cmathcal%20F_k%5D=0,%0A%5Cqquad%0A%5Ctext%7B(N2)%7D%5C%20%5C%20%5Cmathbb%7BE%7D%5Bw_k(i)%5E2%5Cmid%5Cmathcal%20F_k%5D%5Cle%20C_0+C_1%5C%7Cx_k%5C%7C%5E2.%0A"></p>
-<ul>
-<li>(N1) is the condition that the conditional mean is 0. Noise does not continuously push in a specific direction.</li>
-<li>(N2) is the condition that the conditional variance is bounded. However, it is not a constant, but is allowed to increase proportionally to <strong><img src="https://latex.codecogs.com/png.latex?%5C%7Cx_k%5C%7C%5E2"></strong>.</li>
-</ul>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-21-contents" aria-controls="callout-21" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-21" class="callout-21-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>The reason for using <strong>conditional</strong> instead of unconditional <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5Bw_k%5D=0"> is that the RL data is not iid. Samples on the trajectory depend on the past. However, it is sufficient if the new sample is unbiased given the past.</li>
-<li>The reason (N2) allows <img src="https://latex.codecogs.com/png.latex?%5C%7Cx_k%5C%7C%5E2"> is that, as seen in Section&nbsp;7.1.2, the sample noise of the Bellman operator is proportional to the magnitude of the current estimate.</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↓ Down</strong>: Section&nbsp;7.1.1 · Section&nbsp;7.1.2 <strong>↑ Up</strong>: Section&nbsp;3.1</p>
-<section id="sec-sa6a" class="level3" data-number="7.1.1">
-<h3 data-number="7.1.1" class="anchored" data-anchor-id="sec-sa6a"><span class="header-section-number">7.1.1</span> What goes into history <img src="https://latex.codecogs.com/png.latex?%5Cmathcal%20F_k"></h3>
-<p><strong>Answer.</strong></p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathcal%20F_k:=%5C%7Bx_0,%5Cdots,x_k,%5C%20w_0,%5Cdots,w_%7Bk-1%7D,%5C%20%5Calpha_0,%5Cdots,%5Calpha_k%5C%7D.%0A"></p>
-<ul>
-<li><img src="https://latex.codecogs.com/png.latex?x_k"> enters: The current estimate is already known.</li>
-<li>Only up to <img src="https://latex.codecogs.com/png.latex?w_%7Bk-1%7D">: This noise <img src="https://latex.codecogs.com/png.latex?w_k"> is unknown yet.</li>
-<li>step size goes up to <img src="https://latex.codecogs.com/png.latex?%5Calpha_k">: step size can be a random variable that depends on the trajectory, such as the number of visits, but is determined <strong>before</strong> seeing <img src="https://latex.codecogs.com/png.latex?w_k">.</li>
-</ul>
-<div class="callout callout-style-default callout-note callout-titled" title="Notation caution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-22-contents" aria-controls="callout-22" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Notation caution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-22" class="callout-22-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Some literature uses <img src="https://latex.codecogs.com/png.latex?%5Cgamma_k"> for the step size, so <img src="https://latex.codecogs.com/png.latex?%5Cmathcal%20F_k">Z and <img src="https://latex.codecogs.com/png.latex?%5Cgamma_0,%5Cdots,%5Cgamma_k"> appear. This is the step size, not the discount rate.</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-23-contents" aria-controls="callout-23" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-23" class="callout-23-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Since <img src="https://latex.codecogs.com/png.latex?%5Calpha_k"> enters <img src="https://latex.codecogs.com/png.latex?%5Cmathcal%20F_k">, it becomes <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5B%5Calpha_kw_k%5Cmid%5Cmathcal%20F_k%5D=%5Calpha_k%5Cmathbb%7BE%7D%5Bw_k%5Cmid%5Cmathcal%20F_k%5D=0">. Thanks to this property, the accumulated noise <img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha_jw_j"> of Section&nbsp;6.2.3 becomes a martingale. If the step size is determined based on this noise, this property is broken.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;7.1</p>
-</section>
-<section id="sec-sa6b" class="level3" data-number="7.1.2">
-<h3 data-number="7.1.2" class="anchored" data-anchor-id="sec-sa6b"><span class="header-section-number">7.1.2</span> ✍ Do the noises in Robbins–Monroe and Q-learning satisfy the conditions?</h3>
-<p>Guide Question:</p>
-<ol type="1">
-<li>In Robbins–Monro, if <img src="https://latex.codecogs.com/png.latex?%7Cf(x,%5Cxi)%7C%5Cle%20a+b%5C%7Cx%5C%7C"> (<img src="https://latex.codecogs.com/png.latex?a,b"> constant), can <img src="https://latex.codecogs.com/png.latex?C_0,C_1"> of (N2) be captured?</li>
-<li>Check (N1) and (N2) for Q-learning <img src="https://latex.codecogs.com/png.latex?f(Q,s')=r(s,a)+%5Cgamma%5Cmax_%7Ba'%7DQ(s',a')">. Let the reward be <img src="https://latex.codecogs.com/png.latex?%7Cr%7C%5Cle%20R_%7B%5Cmax%7D"> and be bounded.</li>
-</ol>
-<div class="callout callout-style-default callout-note callout-titled" title="Solution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-24-contents" aria-controls="callout-24" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Solution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-24" class="callout-24-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p><strong>1.</strong> (N1) was shown in Section&nbsp;5.1.1. Since variance can be compressed by the second moment, <img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbb%7BE%7D%5Bw_k%5E2%5Cmid%5Cmathcal%20F_k%5D=%5Coperatorname%7BVar%7D%5Cbig(f(x_k,%5Cxi)%5Cbig)%5Cle%5Cmathbb%7BE%7D%5Cbig%5Bf(x_k,%5Cxi)%5E2%5Cbig%5D%5Cle(a+b%5C%7Cx_k%5C%7C)%5E2%5Cle2a%5E2+2b%5E2%5C%7Cx_k%5C%7C%5E2.%0A"> Therefore, you can set it to <img src="https://latex.codecogs.com/png.latex?C_0=2a%5E2"> and <img src="https://latex.codecogs.com/png.latex?C_1=2b%5E2">.</p>
-<p><strong>2.</strong></p>
-<ul>
-<li><strong>(N1)</strong>: <img src="https://latex.codecogs.com/png.latex?s'"> originates from <img src="https://latex.codecogs.com/png.latex?p(%5Ccdot%5Cmid%20s_k,a_k)"> when the entire past is given (Markov property). Therefore, even if the trajectory is not iid, it is <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5Bw_k%5Cmid%5Cmathcal%20F_k%5D=0">.</li>
-<li><strong>(N2)</strong>: <img src="https://latex.codecogs.com/png.latex?%7Cf(Q,s')%7C%5Cle%20R_%7B%5Cmax%7D+%5Cgamma%5C%7CQ%5C%7C_%5Cinfty%5Cle%20R_%7B%5Cmax%7D+%5Cgamma%5C%7CQ%5C%7C_2">. If you input <img src="https://latex.codecogs.com/png.latex?a=R_%7B%5Cmax%7D"> and <img src="https://latex.codecogs.com/png.latex?b=%5Cgamma"> into the result of 1, it is <img src="https://latex.codecogs.com/png.latex?C_0=2R_%7B%5Cmax%7D%5E2"> and <img src="https://latex.codecogs.com/png.latex?C_1=2%5Cgamma%5E2">.</li>
-</ul>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-25-contents" aria-controls="callout-25" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-25" class="callout-25-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>The noise in Q-learning comes from ZZZPH0015186ZZZ <img src="https://latex.codecogs.com/png.latex?%5Cmax_%7Ba'%7DQ(s',a')">, and its magnitude is proportional to the magnitude of the current <img src="https://latex.codecogs.com/png.latex?Q">. This case cannot be handled with a constant variance bound. Therefore, (N2) is of the form <img src="https://latex.codecogs.com/png.latex?C_0+C_1%5C%7Cx_k%5C%7C%5E2">.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;7.1</p>
-</section>
-</section>
-</section>
-<section id="sec-partV" class="level1" data-number="8">
-<h1 data-number="8"><span class="header-section-number">8</span> V. Convergence Theorem</h1>
-<section id="sec-sa7" class="level2" data-number="8.1">
-<h2 data-number="8.1" class="anchored" data-anchor-id="sec-sa7"><span class="header-section-number">8.1</span> Convergence under contraction</h2>
-<p><strong>Answer.</strong></p>
-<div class="callout callout-style-default callout-important callout-titled" title="Summary 1 (Abbreviation)">
-<div class="callout-header d-flex align-content-center">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Important</span>Summary 1 (Abbreviation)
-</div>
-</div>
-<div class="callout-body-container callout-body">
-<p>If the step size conditions (S1)–(S2) and noise conditions (N1)–(N2) hold, and <img src="https://latex.codecogs.com/png.latex?H"> is a reduction mapping for the (weighted) maximum norm, then <img src="https://latex.codecogs.com/png.latex?x_k"> converges to the fixed point <img src="https://latex.codecogs.com/png.latex?x%5E*"> of <img src="https://latex.codecogs.com/png.latex?H"> with <strong>probability 1</strong>.</p>
-</div>
-</div>
-<p>The proof is in Bertsekas &amp; Tsitsiklis, <em>Neuro-Dynamic Programming</em> (1996), Section 4.3.6. Only the result is written here.</p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-27-contents" aria-controls="callout-27" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-27" class="callout-27-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>Bellman Operator. The Bellman operators for <img src="https://latex.codecogs.com/png.latex?T">, <img src="https://latex.codecogs.com/png.latex?T%5E%5Cpi">, and <img src="https://latex.codecogs.com/png.latex?Q"> are all <img src="https://latex.codecogs.com/png.latex?%5C%7C%5Ccdot%5C%7C_%5Cinfty"> to <img src="https://latex.codecogs.com/png.latex?%5Cgamma">-reductions. Therefore, the convergence of tabular TD(0) and Q-learning is derived directly from this theorem. → Section&nbsp;8.2.2</li>
-<li>The assumptions are a direct transfer of the intuition of Section&nbsp;6.1.1–Section&nbsp;6.2.3. The noise must have a conditional mean of 0 and a variance that is appropriately bounded, and the step size must tame the noise by endlessly stacking the average direction.</li>
-<li>However, in actual applications, especially when using functional approximations, this assumption often does not hold. It is sufficient to understand it as a criterion for distinguishing between regions with and without theoretical guarantees.</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;3.1</p>
-</section>
-<section id="sec-sa8" class="level2" data-number="8.2">
-<h2 data-number="8.2" class="anchored" data-anchor-id="sec-sa8"><span class="header-section-number">8.2</span> Convergence under monotony</h2>
-<p><strong>Answer.</strong> Even if <img src="https://latex.codecogs.com/png.latex?H"> is not a contraction, convergence can be shown under the following conditions.</p>
-<div class="callout callout-style-default callout-important callout-titled" title="Theorem 2 (Monotonicity)">
-<div class="callout-header d-flex align-content-center">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Important</span>Theorem 2 (Monotonicity)
-</div>
-</div>
-<div class="callout-body-container callout-body">
-<p>Let’s assume that <img src="https://latex.codecogs.com/png.latex?H"> satisfies the following.</p>
-<ol type="1">
-<li><strong>Monotonic</strong>: <img src="https://latex.codecogs.com/png.latex?x%5Cle%20x'%5CRightarrow%20Hx%5Cle%20Hx'"> (Element-wise inequality).</li>
-<li><strong>Unique Fixed Point</strong>: <img src="https://latex.codecogs.com/png.latex?Hx%5E*=x%5E*"> and <img src="https://latex.codecogs.com/png.latex?x%5E*"> exist uniquely.</li>
-<li><strong>Inequality for constant shift</strong>: For any <img src="https://latex.codecogs.com/png.latex?%5Ceta%3E0"> <img src="https://latex.codecogs.com/png.latex?%0AHx-%5Ceta%5Cmathbf%201%5C%20%5Cle%5C%20H(x-%5Ceta%5Cmathbf%201)%5C%20%5Cle%5C%20H(x+%5Ceta%5Cmathbf%201)%5C%20%5Cle%5C%20Hx+%5Ceta%5Cmathbf%201.%0A"></li>
-</ol>
-<p>If (S1)–(S2), (N1)–(N2) holds and the sequence <img src="https://latex.codecogs.com/png.latex?x_k"> generated by SA is <strong>bounded with probability 1</strong>, then <img src="https://latex.codecogs.com/png.latex?x_k"> converges to <img src="https://latex.codecogs.com/png.latex?x%5E*"> with probability 1.</p>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-29-contents" aria-controls="callout-29" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-29" class="callout-29-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>requires monotonality and boundedness instead of abbreviation. The cost is that the boundedness of <strong><img src="https://latex.codecogs.com/png.latex?x_k"></strong> must be demonstrated separately. While boundedness follows with abbreviation, it is assumed here.</p>
-</div>
-</div>
-</div>
-<p><strong>↓ Down</strong>: Section&nbsp;8.2.1 · Section&nbsp;8.2.2 <strong>↑ Up</strong>: Section&nbsp;3.1</p>
-<section id="sec-sa8a" class="level3" data-number="8.2.1">
-<h3 data-number="8.2.1" class="anchored" data-anchor-id="sec-sa8a"><span class="header-section-number">8.2.1</span> ✍ What does assumption (3) mean?</h3>
-<p>Guide Question:</p>
-<ol type="1">
-<li>Where does the middle inequality <img src="https://latex.codecogs.com/png.latex?H(x-%5Ceta%5Cmathbf%201)%5Cle%20H(x+%5Ceta%5Cmathbf%201)"> of assumption (3) come from? Actually, the new content is the two outer inequalities, but how would you put it?</li>
-<li>Show that combining assumptions (1) and (3) gives <img src="https://latex.codecogs.com/png.latex?%5C%7CHx-Hy%5C%7C_%5Cinfty%5Cle%5C%7Cx-y%5C%7C_%5Cinfty"></li>
-</ol>
-<div class="callout callout-style-default callout-note callout-titled" title="Solution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-30-contents" aria-controls="callout-30" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Solution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-30" class="callout-30-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p><strong>1.</strong> The middle inequality is derived directly from monotonicity (1). The two outer inequalities are as follows. <img src="https://latex.codecogs.com/png.latex?%0AH(x+%5Ceta%5Cmathbf%201)%5Cle%20Hx+%5Ceta%5Cmathbf%201,%5Cqquad%20H(x-%5Ceta%5Cmathbf%201)%5Cge%20Hx-%5Ceta%5Cmathbf%201.%0A"> If all components of the input are raised (or lowered) by a constant <img src="https://latex.codecogs.com/png.latex?%5Ceta">, the output increases (or decreases) by <strong>at most <img src="https://latex.codecogs.com/png.latex?%5Ceta"></strong> for each component. In other words, there is no amplification in the <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%201"> direction.</p>
-<p><strong>2.</strong> If set to <img src="https://latex.codecogs.com/png.latex?%5Ceta:=%5C%7Cx-y%5C%7C_%5Cinfty">, it becomes <img src="https://latex.codecogs.com/png.latex?y-%5Ceta%5Cmathbf%201%5Cle%20x%5Cle%20y+%5Ceta%5Cmathbf%201">. By monotonicity and (3) <img src="https://latex.codecogs.com/png.latex?%0AHy-%5Ceta%5Cmathbf%201%5Cle%20H(y-%5Ceta%5Cmathbf%201)%5Cle%20Hx%5Cle%20H(y+%5Ceta%5Cmathbf%201)%5Cle%20Hy+%5Ceta%5Cmathbf%201.%0A"> Therefore, it is <img src="https://latex.codecogs.com/png.latex?%5C%7CHx-Hy%5C%7C_%5Cinfty%5Cle%5Ceta=%5C%7Cx-y%5C%7C_%5Cinfty">.</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-31-contents" aria-controls="callout-31" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-31" class="callout-31-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>When combining monotonality and (3), <img src="https://latex.codecogs.com/png.latex?H"> is a <strong>non-expansive</strong> mapping from <img src="https://latex.codecogs.com/png.latex?%5C%7C%5Ccdot%5C%7C_%5Cinfty">. It is non-expansive but may not be contracted. This implies that the contraction coefficient is allowed up to 1. In this case, the uniqueness of the fixed point (Assumption 2) and the boundedness of the trajectory do not arise automatically, so they are assumed separately.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;8.2</p>
-</section>
-<section id="sec-sa8b" class="level3" data-number="8.2.2">
-<h3 data-number="8.2.2" class="anchored" data-anchor-id="sec-sa8b"><span class="header-section-number">8.2.2</span> ✍ Does the Bellman operator satisfy the assumptions of the two theorems?</h3>
-<p>Guide Question:</p>
-<ol type="1">
-<li>Is <img src="https://latex.codecogs.com/png.latex?T"> a forma? What if you write <img src="https://latex.codecogs.com/png.latex?T(v+%5Ceta%5Cmathbf%201)"> as <img src="https://latex.codecogs.com/png.latex?Tv">?</li>
-<li>Which theorem can be applied when <img src="https://latex.codecogs.com/png.latex?%5Cgamma%3C1"> and when <img src="https://latex.codecogs.com/png.latex?%5Cgamma=1">, respectively?</li>
-</ol>
-<div class="callout callout-style-default callout-note callout-titled" title="Solution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-32-contents" aria-controls="callout-32" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Solution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-32" class="callout-32-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p><strong>1.</strong></p>
-<ul>
-<li><strong>Modification</strong>: If <img src="https://latex.codecogs.com/png.latex?v%5Cle%20v'">, then for each <img src="https://latex.codecogs.com/png.latex?a">Z, it is <img src="https://latex.codecogs.com/png.latex?r+%5Cgamma%5Csum_%7Bs'%7Dp%5C,v%5Cle%20r+%5Cgamma%5Csum_%7Bs'%7Dp%5C,v'">. Since <img src="https://latex.codecogs.com/png.latex?%5Cmax"> is forged, it is <img src="https://latex.codecogs.com/png.latex?Tv%5Cle%20Tv'">.</li>
-<li><strong>Constant Shift</strong>: Since <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)=1">, it is <img src="https://latex.codecogs.com/png.latex?T(v+%5Ceta%5Cmathbf%201)=Tv+%5Cgamma%5Ceta%5Cmathbf%201">. Therefore <img src="https://latex.codecogs.com/png.latex?%0ATv-%5Ceta%5Cmathbf%201%5Cle%20Tv-%5Cgamma%5Ceta%5Cmathbf%201=T(v-%5Ceta%5Cmathbf%201)%5Cle%20T(v+%5Ceta%5Cmathbf%201)=Tv+%5Cgamma%5Ceta%5Cmathbf%201%5Cle%20Tv+%5Ceta%5Cmathbf%201.%0A"> If <img src="https://latex.codecogs.com/png.latex?%5Cgamma%5Cle1">, then assumption (3) holds. The Bellman operator for <img src="https://latex.codecogs.com/png.latex?T%5E%5Cpi"> and <img src="https://latex.codecogs.com/png.latex?Q"> is verified in the same way.</li>
-</ul>
-<p><strong>2.</strong></p>
-<ul>
-<li>If <img src="https://latex.codecogs.com/png.latex?%5Cgamma%3C1">, then <img src="https://latex.codecogs.com/png.latex?%5C%7C%5Ccdot%5C%7C_%5Cinfty"> is a contraction of <img src="https://latex.codecogs.com/png.latex?%5Cgamma">, so write Theorem 1.</li>
-<li>If <img src="https://latex.codecogs.com/png.latex?%5Cgamma=1"> (e.g., a stochastic shortest path problem with a termination state), <img src="https://latex.codecogs.com/png.latex?%5C%7C%5Ccdot%5C%7C_%5Cinfty">-reduction is not guaranteed. In this case, monotonicity and (3) still hold. Therefore, if we separately show that the fixed point is unique and the iteration is bounded, we can write Theorem 2.</li>
-</ul>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-33-contents" aria-controls="callout-33" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-33" class="callout-33-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>The two theorems rely on different properties of the Bellman operator. Theorem 1 relies on <strong>discounting</strong> (contraction), and Theorem 2 relies on <strong>preservation of the order of expectation and <img src="https://latex.codecogs.com/png.latex?%5Cmax"></strong> (monotonicity). Theorem 2 is used to extend the convergence of Q-learning to problems without discounting.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;8.2</p>
-</section>
-</section>
-</section>
-<section id="sec-partVI" class="level1" data-number="9">
-<h1 data-number="9"><span class="header-section-number">9</span> VI. Summary</h1>
-<section id="sec-sa9" class="level2" data-number="9.1">
-<h2 data-number="9.1" class="anchored" data-anchor-id="sec-sa9"><span class="header-section-number">9.1</span> One-page summary</h2>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Question</th>
-<th>Answer</th>
-<th>Node</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>What are you trying to solve?</td>
-<td>Fixed point problem <img src="https://latex.codecogs.com/png.latex?Hx=x"> without knowing <img src="https://latex.codecogs.com/png.latex?H">(model)</td>
-<td>Section&nbsp;3.1</td>
-</tr>
-<tr class="even">
-<td>SA Algorithm</td>
-<td><img src="https://latex.codecogs.com/png.latex?x_%7Bk+1%7D=(1-%5Calpha_k)x_k+%5Calpha_k(Hx_k+w_k)"></td>
-<td>Section&nbsp;4.2</td>
-</tr>
-<tr class="odd">
-<td>Robbins–Monro</td>
-<td><img src="https://latex.codecogs.com/png.latex?x=%5Cmathbb%7BE%7D%5Bf(x,%5Cxi)%5D"> as one sample from <img src="https://latex.codecogs.com/png.latex?x_%7Bk+1%7D=(1-%5Calpha_k)x_k+%5Calpha_kf(x_k,%5Chat%5Cxi_k)"></td>
-<td>Section&nbsp;5.1</td>
-</tr>
-<tr class="even">
-<td>The noise</td>
-<td><img src="https://latex.codecogs.com/png.latex?w_k=f(x_k,%5Chat%5Cxi_k)-%5Cmathbb%7BE%7D%5Bf(x_k,%5Cxi)%5D">, conditional mean 0</td>
-<td>Section&nbsp;5.1.1</td>
-</tr>
-<tr class="odd">
-<td>Why <img src="https://latex.codecogs.com/png.latex?Q"></td>
-<td>The <img src="https://latex.codecogs.com/png.latex?Q%5E*"> equation has <img src="https://latex.codecogs.com/png.latex?%5Cmax"> within the expected value, so Robbins–Monroe applies directly → Q-learning</td>
-<td>Section&nbsp;5.1.2</td>
-</tr>
-<tr class="even">
-<td>constant step size</td>
-<td>variance <img src="https://latex.codecogs.com/png.latex?%5Cge%5Calpha%5E2%5Csigma%5E2"> remains and lingers nearby</td>
-<td>Section&nbsp;6.1.1</td>
-</tr>
-<tr class="odd">
-<td>If shrinking too fast</td>
-<td>If <img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha%3C%5Cinfty"> then <img src="https://latex.codecogs.com/png.latex?x_0"> get stuck near</td>
-<td>Section&nbsp;6.1.2</td>
-</tr>
-<tr class="even">
-<td>step size condition</td>
-<td><img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha_k=%5Cinfty">, <img src="https://latex.codecogs.com/png.latex?%5Csum%5Calpha_k%5E2%3C%5Cinfty"> (e.g., <img src="https://latex.codecogs.com/png.latex?1/(k+1)">, typically <img src="https://latex.codecogs.com/png.latex?p%5Cin(1/2,1%5D">)</td>
-<td>Section&nbsp;6.2</td>
-</tr>
-<tr class="odd">
-<td>Role of Conditions</td>
-<td>(S1) Forgetting Initial Value, (S2) Accumulated Noise Martingale Converges to Probability 1</td>
-<td>Section&nbsp;6.2.3</td>
-</tr>
-<tr class="even">
-<td>Noise condition</td>
-<td><img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5Bw_k%5Cmid%5Cmathcal%20F_k%5D=0">, <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5Bw_k%5E2%5Cmid%5Cmathcal%20F_k%5D%5Cle%20C_0+C_1%5C%7Cx_k%5C%7C%5E2"></td>
-<td>Section&nbsp;7.1</td>
-</tr>
-<tr class="odd">
-<td>Theorem 1</td>
-<td>Above condition + <img src="https://latex.codecogs.com/png.latex?H"> contraction ⇒ <img src="https://latex.codecogs.com/png.latex?x_k%5Cto%20x%5E*"> (probability 1)</td>
-<td>Section&nbsp;8.1</td>
-</tr>
-<tr class="even">
-<td>Theorem 2</td>
-<td>Above conditions + Monotonic + Unique fixed point + Constant shift inequality + <img src="https://latex.codecogs.com/png.latex?x_k"> Bounded ⇒ <img src="https://latex.codecogs.com/png.latex?x_k%5Cto%20x%5E*"> (Probability 1)</td>
-<td>Section&nbsp;8.2</td>
-</tr>
-<tr class="odd">
-<td>Bellman operator</td>
-<td>If <img src="https://latex.codecogs.com/png.latex?%5Cgamma%3C1">, it is a contraction; if <img src="https://latex.codecogs.com/png.latex?%5Cgamma%5Cle1">, it satisfies the monotonic-constant shift inequality</td>
-<td>Section&nbsp;8.2.2</td>
-</tr>
-</tbody>
-</table>
-<p><strong>↑ Go Up</strong>: Section&nbsp;2</p>
-
-
-</section>
-</section>
-
- ]]></description>
-  <guid>https://dreamian.github.io/study/machine-learning/reinforcement-learning/stochastic-approximation.html</guid>
   <pubDate>Thu, 15 Oct 2026 15:00:00 GMT</pubDate>
 </item>
 </channel>
