@@ -1,0 +1,1006 @@
+---
+title: "Waveform Estimation II: The Kalman Filter"
+number: 13
+aliases:
+  - "/study/random-signal-theory/waveform-estimation-2.html"
+subtitle: "Random Signal Theory — State-Variable Modeling, Prediction by Propagating the State, the Recursive Estimator and the Orthogonality Principle, the Filter Matrix M(l), the One-Step Predictor and the Innovations Form, Error Propagation, Covariance Prediction, the Kalman Gain, the Covariance Update, Initial Conditions, a First-Order Example with a Closed-Form Gain, a Time-Varying Simulation, and the Link to the Wiener Filter"
+date: "2026-12-12"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: true
+    theme: cosmo
+execute:
+  echo: false
+---
+
+The Wiener filter is the best linear estimator when the signal and the noise are stationary and a fixed block of data is processed at once. Two things break that picture in practice: the statistics change over time, and the observations arrive one at a time, so solving a new linear system at every step is wasteful. The Kalman filter handles both. It describes the signal with a **state-variable model** and computes the linear minimum mean-squared error (LMMSE) estimate **recursively**, updating the previous estimate with each new observation.
+
+::: {.callout-tip title="The whole filter in one sentence"}
+**Predict with the model; correct with the surprise.** The state is moved forward by the model, the new observation is compared with what the model expected, and the difference is fed back through a gain.
+:::
+
+Every derivation below explains one part of that sentence:
+
+1. the model and the notation, including four moves from which every proof is built (@sec-model, @sec-toolkit);
+2. prediction by propagating the state (@sec-prediction);
+3. the recursive estimator: the matrix $\mathbf M(l)$, the one-step predictor and the innovations form (@sec-structure to @sec-innovations);
+4. error propagation, covariance prediction, the gain and the covariance update (@sec-errors to @sec-cov-update);
+5. the complete algorithm and why it is optimal (@sec-summary);
+6. two examples and the link to the Wiener filter (@sec-example-scalar to @sec-vs-wiener);
+7. a memory map of all derivations, and practice problems (@sec-memory, @sec-practice).
+
+```{mermaid}
+%%| label: fig-roadmap
+%%| fig-cap: "How the results depend on each other. Each arrow is one short derivation."
+flowchart TD
+  A["State model and noise assumptions"] --> B["Four moves: split, whiteness, orthogonality, pull and cancel"]
+  B --> C["Prediction: unroll the state equation"]
+  B --> D["Structure: new estimate = M x old estimate + G x new observation"]
+  D --> E["M = (I - GC) A"]
+  E --> F["Filter equation"]
+  C --> G["One-step predictor = A x old estimate"]
+  F --> H["Innovations form"]
+  G --> H
+  H --> I["Error recursions"]
+  I --> J["Covariance prediction"]
+  I --> K["Kalman gain"]
+  J --> K
+  K --> L["Covariance update"]
+  L -->|"next step"| J
+```
+
+```{python}
+#| label: setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+plt.rcParams.update({"figure.dpi": 110, "font.size": 10,
+                     "axes.spines.top": False, "axes.spines.right": False})
+
+# First-order scalar example
+a, Ku, KN = 0.5, 1.0, 8 / 7
+P_init = Ku / (1 - a**2)            # prior (stationary) variance = 4/3
+
+def scalar_kalman(n, a=a, Ku=Ku, KN=KN, P0=P_init):
+    """Prediction variance, gain and filtered variance for l = 0, ..., n-1."""
+    p_pred, gain, p_filt = np.empty(n), np.empty(n), np.empty(n)
+    pf = P0
+    for l in range(n):
+        pp = a**2 * pf + Ku          # covariance prediction
+        g = pp / (pp + KN)           # Kalman gain
+        pf = (1 - g) * pp            # covariance update
+        p_pred[l], gain[l], p_filt[l] = pp, g, pf
+    return p_pred, gain, p_filt
+
+def gain_closed_form(l):
+    """Closed-form gain of the first-order example."""
+    l = np.asarray(l, dtype=float)
+    return (98 * 16.0**l + 7) / (196 * 16.0**l - 1)
+```
+
+# The state-variable model {#sec-model}
+
+## State and observation equations
+
+A random signal is modeled as white noise passed through a linear system whose memory is held in a **state vector** $\mathbf v(l)$. The **state equation** says how the state evolves:
+
+$$
+\mathbf v(l)=\mathbf A(l)\,\mathbf v(l-1)+\mathbf u(l).
+$$ {#eq-state}
+
+The **state-transition matrix** $\mathbf A(l)$ moves the state one step forward in time, and the **input noise** $\mathbf u(l)$ is the random kick the state receives at that step. The **observation equation** says what we see:
+
+$$
+\mathbf X(l)=\underbrace{\mathbf C(l)\,\mathbf v(l)}_{\mathbf S(l)}+\mathbf N(l).
+$$ {#eq-obs}
+
+The signal $\mathbf S(l)$ is a linear combination of state components selected by the **observation matrix** $\mathbf C(l)$, and the observation adds noise $\mathbf N(l)$. Every matrix may depend on $l$, which is what makes the model suitable for time-varying statistics.
+
+| Symbol | Size | Meaning |
+|---|---|---|
+| $\mathbf v(l)$ | $p\times 1$ | state vector |
+| $\mathbf A(l)$ | $p\times p$ | state-transition matrix (known, deterministic) |
+| $\mathbf u(l)$ | $p\times 1$ | input noise, covariance $\mathbf K_u(l)$ |
+| $\mathbf X(l)$ | $q\times 1$ | observation vector |
+| $\mathbf C(l)$ | $q\times p$ | observation matrix (known, deterministic) |
+| $\mathbf S(l)=\mathbf C(l)\mathbf v(l)$ | $q\times 1$ | signal vector |
+| $\mathbf N(l)$ | $q\times 1$ | observation noise, covariance $\mathbf K_N(l)$ |
+| $\mathbf G(l)$ | $p\times q$ | Kalman gain (@sec-gain) |
+
+: Model quantities and their sizes {#tbl-notation}
+
+## Noise assumptions {#sec-noise}
+
+Both noises have zero mean and are white:
+
+$$
+E\big[\mathbf u(k)\mathbf u^T(l)\big]=\mathbf K_u(l)\,\delta(k-l),\qquad
+E\big[\mathbf N(k)\mathbf N^T(l)\big]=\mathbf K_N(l)\,\delta(k-l).
+$$ {#eq-noise}
+
+- **"White" refers to time.** Noise vectors at different times are uncorrelated, but the components of one vector may be correlated with each other: $\mathbf K_u(l)$ and $\mathbf K_N(l)$ need not be diagonal.
+- **The two noises are mutually uncorrelated** at all times, and both are uncorrelated with the initial state $\mathbf v(-1)$, which has zero mean. Observations start at $l=0$.
+- **$\mathbf K_N(l)\succ 0$**: every observation component is noisy. This guarantees the inverse in the gain (@sec-gain).
+- Gaussian noise is the usual assumption, but the derivation uses only means and covariances; @sec-optimality explains what Gaussianity adds.
+
+## Estimating the signal means estimating the state
+
+The LMMSE estimate of the signal is the observation matrix applied to the LMMSE estimate of the state:
+
+$$
+\hat{\mathbf S}(l)=\mathbf C(l)\,\hat{\mathbf v}(l\mid l).
+$$ {#eq-signal}
+
+The reason is that $\mathbf C(l)$ is deterministic: the signal error $\mathbf C(l)\big(\mathbf v(l)-\hat{\mathbf v}(l\mid l)\big)$ is orthogonal to the data whenever the state error is, and orthogonality is exactly the optimality condition. From here on the target is the state.
+
+# Notation and the four moves {#sec-toolkit}
+
+## Estimates indexed by the data they use
+
+$\hat{\mathbf v}(l\mid m)$ denotes the LMMSE estimate of $\mathbf v(l)$ from the observations $\{\mathbf X(0),\dots,\mathbf X(m)\}$. With it come the error and its covariance:
+
+$$
+\boldsymbol\varepsilon(l\mid m)=\mathbf v(l)-\hat{\mathbf v}(l\mid m),\qquad
+\mathbf K_\varepsilon(l\mid m)=E\big[\boldsymbol\varepsilon(l\mid m)\,\boldsymbol\varepsilon^T(l\mid m)\big].
+$$ {#eq-error-def}
+
+- $m=l$: the **filtered** estimate $\hat{\mathbf v}(l\mid l)$;
+- $m<l$: a **prediction**; the most important one is the **one-step predictor** $\hat{\mathbf v}(l\mid l-1)$.
+
+All errors have zero mean (@sec-errors), so $\mathbf K_\varepsilon$ is indeed a covariance.
+
+::: {.callout-note title="Shorthand used inside derivations"}
+- $\hat{\mathbf v}_p\equiv\hat{\mathbf v}(l-1\mid l-1)$ and $\boldsymbol\varepsilon_p\equiv\boldsymbol\varepsilon(l-1\mid l-1)$: the **p**revious filtered estimate and its error.
+- $\mathbf R\equiv E\big[\hat{\mathbf v}_p\hat{\mathbf v}_p^T\big]$: the correlation matrix of the previous estimate.
+- $\mathbf A,\mathbf C,\mathbf G,\mathbf M,\mathbf K_u,\mathbf K_N$ written without an argument are evaluated at time $l$.
+:::
+
+## The four moves {#sec-moves}
+
+Every proof in this note is a short script built from four moves. Learn them once, and each derivation becomes bookkeeping.
+
+**Move 1: Split.** Write the truth as estimate plus error:
+
+$$
+\mathbf v(m)=\hat{\mathbf v}(m\mid n)+\boldsymbol\varepsilon(m\mid n).
+$$ {#eq-split}
+
+Use it whenever an unknown true state sits next to an estimate inside an expectation.
+
+**Move 2: Whiteness (a model assumption).** Collect everything random that happened before time $l$ in the *past pool*
+
+$$
+\mathcal P_{l-1}=\{\mathbf v(-1),\ \mathbf u(0),\dots,\mathbf u(l-1),\ \mathbf N(0),\dots,\mathbf N(l-1)\}.
+$$
+
+Every state, observation, estimate or error that involves only times up to $l-1$ is a linear combination of the pool; so is any estimate built from $\mathbf X(0),\dots,\mathbf X(l-1)$, including the prediction $\hat{\mathbf v}(l\mid l-1)$. The **fresh noises** $\mathbf u(l)$ and $\mathbf N(l)$ are uncorrelated with every element of the pool and with each other, hence with anything built from the pool. In addition, $\mathbf N(l)$ is uncorrelated with $\mathbf v(l)$ and $\boldsymbol\varepsilon(l\mid l-1)$, which add only $\mathbf u(l)$ to the pool.
+
+**Move 3: Orthogonality (a property of the optimal estimate).** The error of an LMMSE estimate is orthogonal to every linear function of the data it used:
+
+$$
+E\big[\boldsymbol\varepsilon(m\mid m)\,\mathbf Z^T\big]=\mathbf 0\quad\text{for every } \mathbf Z \text{ built linearly from } \mathbf X(0),\dots,\mathbf X(m),
+$$ {#eq-orth}
+
+in particular for $\mathbf Z=\hat{\mathbf v}(m\mid m)$ and $\mathbf Z=\mathbf X(k)$, $k\le m$. Geometrically, $\hat{\mathbf v}$ is the orthogonal projection of $\mathbf v$ onto the subspace spanned by the data, and $\boldsymbol\varepsilon$ is the perpendicular remainder. A consequence is the **linearity of LMMSE estimates**: for deterministic $\mathbf B_1,\mathbf B_2$, the estimate of $\mathbf B_1\mathbf x+\mathbf B_2\mathbf y$ is $\mathbf B_1\hat{\mathbf x}+\mathbf B_2\hat{\mathbf y}$, because the combined error $\mathbf B_1(\mathbf x-\hat{\mathbf x})+\mathbf B_2(\mathbf y-\hat{\mathbf y})$ is still orthogonal to the data.
+
+**Move 4: Pull out, then cancel.** Deterministic matrices leave expectations: $E[\mathbf B_1\mathbf x\mathbf y^T\mathbf B_2]=\mathbf B_1E[\mathbf x\mathbf y^T]\mathbf B_2$. If an equation reduces to $\mathbf D\mathbf R=\mathbf 0$ for a correlation matrix $\mathbf R=E[\mathbf z\mathbf z^T]$, then $\mathbf D=\mathbf 0$ when $\mathbf R$ is invertible. When $\mathbf R$ is singular, $\mathbf D\mathbf z=\mathbf 0$ with probability one anyway, because
+
+$$
+E\|\mathbf D\mathbf z\|^2=\operatorname{tr}\big(\mathbf D\mathbf R\mathbf D^T\big)=0 .
+$$ {#eq-cancel}
+
+Either way, anything computed as $\mathbf D\mathbf z$ is unaffected.
+
+::: {.callout-important title="Two different reasons for 'uncorrelated'"}
+**Whiteness** is assumed about the model: *fresh noise is blind to the past*. **Orthogonality** is earned by optimality: *the optimal error is blind to the data it was built from*. Whenever a cross term vanishes, name which of the two removed it.
+:::
+
+| Expectation | Zero because | Move |
+|:--------------------------------------------|:----------------------------------|:-----:|
+| $E[\mathbf u(l)\hat{\mathbf v}_p^T]$, $E[\mathbf u(l)\boldsymbol\varepsilon_p^T]$ | $\mathbf u(l)$ is fresh; the others come from the past pool | 2 |
+| $E[\mathbf u(l)\mathbf X^T(k)]$, $k\le l-1$ | $\mathbf u(l)$ is fresh; $\mathbf X(k)$ comes from the past pool | 2 |
+| $E[\mathbf N(l)\hat{\mathbf v}_p^T]$, $E[\mathbf N(l)\hat{\mathbf v}^T(l\mid l-1)]$ | $\mathbf N(l)$ is fresh | 2 |
+| $E[\mathbf N(l)\boldsymbol\varepsilon^T(l\mid l-1)]$ | $\mathbf N(l)$ is fresh; the error adds only $\mathbf u(l)$ to the pool | 2 |
+| $E[\boldsymbol\varepsilon_p\hat{\mathbf v}_p^T]$, $E[\boldsymbol\varepsilon_p\mathbf X^T(k)]$, $k\le l-1$ | optimal error against its own data | 3 |
+| $E[\boldsymbol\varepsilon(l\mid l-1)\hat{\mathbf v}^T(l\mid l-1)]$ | equals $\mathbf A E[\boldsymbol\varepsilon_p\hat{\mathbf v}_p^T]\mathbf A^T+E[\mathbf u(l)\hat{\mathbf v}_p^T]\mathbf A^T$ | 2, 3 |
+| $E[\boldsymbol\varepsilon(l\mid l)\mathbf X^T(l)]$ | optimal error against the newest data; this condition *defines* $\mathbf G$ | 3 |
+
+: The cross terms that vanish in this note, and why {#tbl-kill}
+
+# Prediction by propagating the state {#sec-prediction}
+
+Given $\mathbf X(0),\dots,\mathbf X(l)$, we want the signal $\ell_e\ge 1$ steps ahead, $\mathbf S(l+\ell_e)$. The data stop at time $l$, so the only bridge to the future is the state equation, and the operator that carries the state one step forward is $\mathbf A$. This is why products of state-transition matrices appear in every prediction formula.
+
+## Unrolling the state equation
+
+Substitute @eq-state into itself:
+
+- $\ell_e=1$: $\mathbf v(l+1)=\mathbf A(l+1)\mathbf v(l)+\mathbf u(l+1)$;
+- $\ell_e=2$: insert the line above into $\mathbf v(l+2)=\mathbf A(l+2)\mathbf v(l+1)+\mathbf u(l+2)$ to get $\mathbf v(l+2)=\mathbf A(l+2)\mathbf A(l+1)\mathbf v(l)+\mathbf A(l+2)\mathbf u(l+1)+\mathbf u(l+2)$.
+
+In general,
+
+$$
+\begin{aligned}
+\mathbf v(l+\ell_e)&=\boldsymbol\Phi\,\mathbf v(l)+\sum_{k=1}^{\ell_e}\boldsymbol\Phi_k\,\mathbf u(l+k),\\
+\boldsymbol\Phi&=\mathbf A(l+\ell_e)\cdots\mathbf A(l+1),\qquad
+\boldsymbol\Phi_k=\mathbf A(l+\ell_e)\cdots\mathbf A(l+k+1).
+\end{aligned}
+$$ {#eq-unroll}
+
+- $\boldsymbol\Phi$ is the chain of transitions applied to today's state, with the latest transition on the left.
+- $\boldsymbol\Phi_k$ is the chain that the kick $\mathbf u(l+k)$ still has to pass through after it enters; for $k=\ell_e$ the chain is empty and $\boldsymbol\Phi_{\ell_e}=\mathbf I$.
+- Check with $\ell_e=2$: $\boldsymbol\Phi=\mathbf A(l+2)\mathbf A(l+1)$, $\boldsymbol\Phi_1=\mathbf A(l+2)$, $\boldsymbol\Phi_2=\mathbf I$.
+
+Unrolling splits the future state into a part the data can inform, $\mathbf v(l)$, and a part they cannot, the future kicks.
+
+## Estimating each part
+
+1. **Linearity (Move 3).** Estimate each term of @eq-unroll separately: $\hat{\mathbf v}(l+\ell_e\mid l)=\boldsymbol\Phi\,\hat{\mathbf v}(l\mid l)+\sum_k\boldsymbol\Phi_k\,\hat{\mathbf u}(l+k\mid l)$.
+2. **Future kicks are estimated as zero (Move 2).** For $k\ge1$, $\mathbf u(l+k)$ is fresh relative to $\mathbf X(0),\dots,\mathbf X(l)$. Try the candidate estimate $\mathbf 0$: its error is $\mathbf u(l+k)$ itself, which is already orthogonal to all the data, so the orthogonality condition holds and $\mathbf 0$ is optimal. A quantity that leaves no trace in the data is best guessed by its mean.
+
+Therefore
+
+$$
+\begin{aligned}
+\hat{\mathbf v}(l+\ell_e\mid l)&=\boldsymbol\Phi\,\hat{\mathbf v}(l\mid l),\\
+\hat{\mathbf S}(l+\ell_e\mid l)&=\mathbf C(l+\ell_e)\mathbf A(l+\ell_e)\mathbf A(l+\ell_e-1)\cdots\mathbf A(l+1)\,\hat{\mathbf v}(l\mid l).
+\end{aligned}
+$$ {#eq-predictor}
+
+Read the signal predictor from right to left: start from today's estimate, apply the transitions one step at a time, and convert the state to the signal with $\mathbf C$. In the time-invariant case, $\hat{\mathbf S}(l+\ell_e\mid l)=\mathbf C\mathbf A^{\ell_e}\hat{\mathbf v}(l\mid l)$. With the scalar $a=\tfrac12$ of @sec-example-scalar, for instance, $\hat v(l+2\mid l)=\tfrac14\,\hat v(l\mid l)$: a state that halves every step is best predicted by halving the current estimate twice.
+
+::: {.callout-tip title="Why no input noise appears in the predictor"}
+Put the truth and the estimate side by side:
+
+$$
+\begin{aligned}
+\mathbf S(l+\ell_e)&=\mathbf C(l+\ell_e)\Big[\boldsymbol\Phi\,\mathbf v(l)+\sum_{k}\boldsymbol\Phi_k\,\mathbf u(l+k)\Big],\\
+\hat{\mathbf S}(l+\ell_e\mid l)&=\mathbf C(l+\ell_e)\Big[\boldsymbol\Phi\,\hat{\mathbf v}(l\mid l)+\sum_{k}\boldsymbol\Phi_k\,\underbrace{\hat{\mathbf u}(l+k\mid l)}_{=\,\mathbf 0}\Big].
+\end{aligned}
+$$
+
+Each unknown is replaced by its estimate: $\mathbf v(l)\to\hat{\mathbf v}(l\mid l)$ and $\mathbf u(l+k)\to\mathbf 0$. The kicks are not deleted; they are estimated as zero, and they reappear in the error.
+:::
+
+## The kicks reappear in the error
+
+Subtracting @eq-predictor from @eq-unroll gives
+
+$$
+\boldsymbol\varepsilon(l+\ell_e\mid l)=\boldsymbol\Phi\,\boldsymbol\varepsilon(l\mid l)+\sum_{k=1}^{\ell_e}\boldsymbol\Phi_k\,\mathbf u(l+k).
+$$
+
+In its covariance all cross terms vanish by Move 2: $\boldsymbol\varepsilon(l\mid l)$ is built from the pool up to time $l$, each $\mathbf u(l+k)$ is fresh, and kicks at different times are uncorrelated. Hence
+
+$$
+\mathbf K_\varepsilon(l+\ell_e\mid l)=\boldsymbol\Phi\,\mathbf K_\varepsilon(l\mid l)\,\boldsymbol\Phi^T+\sum_{k=1}^{\ell_e}\boldsymbol\Phi_k\,\mathbf K_u(l+k)\,\boldsymbol\Phi_k^T.
+$$ {#eq-pred-cov}
+
+Each extra step adds one more kick term. For a stable time-invariant model (all eigenvalues of $\mathbf A$ inside the unit circle), $\boldsymbol\Phi=\mathbf A^{\ell_e}\to\mathbf 0$: the prediction decays to the prior mean $\mathbf 0$, and the error covariance approaches the stationary covariance of the state, the solution of $\mathbf K_v=\mathbf A\mathbf K_v\mathbf A^T+\mathbf K_u$. Far enough ahead, the data say nothing (@fig-horizon).
+
+```{python}
+#| label: fig-horizon
+#| fig-cap: "Prediction error variance against the horizon for the scalar model of the first example (a = 1/2, unit input-noise variance), starting from the steady filtered variance 4/7. It rises to the prior variance 4/3."
+le = np.arange(0, 13)
+K_le = np.empty(le.size)
+K_le[0] = 4 / 7
+for i in range(1, le.size):
+    K_le[i] = a**2 * K_le[i - 1] + Ku
+fig, ax = plt.subplots(figsize=(6.2, 2.8))
+ax.plot(le, K_le, "o-", ms=4, lw=1.4, color="C0", label=r"$K_\varepsilon(l+\ell_e\mid l)$")
+ax.axhline(4 / 3, ls="--", color="0.45", lw=1, label=r"prior variance $4/3$")
+ax.axhline(4 / 7, ls=":", color="0.45", lw=1, label=r"filtered variance $4/7$")
+ax.set_xlabel(r"prediction horizon $\ell_e$")
+ax.set_ylabel("error variance")
+ax.set_ylim(0.4, 1.45)
+ax.legend(frameon=False, loc="lower right")
+fig.tight_layout()
+plt.show()
+```
+
+# The recursive estimator {#sec-structure}
+
+## The structure
+
+The previous filtered estimate summarizes all old data, and $\mathbf X(l)$ is the only new information. So we look for a filtered estimate of the form
+
+$$
+\hat{\mathbf v}(l\mid l)=\mathbf M(l)\,\hat{\mathbf v}(l-1\mid l-1)+\mathbf G(l)\,\mathbf X(l).
+$$ {#eq-structure}
+
+$\mathbf M(l)$ decides how the old summary is carried forward, and $\mathbf G(l)$ how much of the new observation is let in. Both are chosen to minimize $E\|\boldsymbol\varepsilon(l\mid l)\|^2$. Restricting the estimator to this form loses nothing, as @sec-loop shows once all the pieces are in place.
+
+## Two orthogonality conditions
+
+The estimate @eq-structure is a linear combination of the components of $\hat{\mathbf v}_p$ and $\mathbf X(l)$. By the orthogonality principle, the error must be orthogonal to each of them:
+
+$$
+E\big[\boldsymbol\varepsilon(l\mid l)\,\hat{\mathbf v}_p^T\big]=\mathbf 0\qquad\text{(determines } \mathbf M),
+$$ {#eq-orth-M}
+
+$$
+E\big[\boldsymbol\varepsilon(l\mid l)\,\mathbf X^T(l)\big]=\mathbf 0\qquad\text{(determines } \mathbf G).
+$$ {#eq-orth-G}
+
+Each is a matrix equation: entry $(i,j)$ states that error component $i$ is orthogonal to component $j$ of the regressor. For a two-dimensional state, @eq-orth-M is four scalar equations.
+
+# Deriving M(l) {#sec-M}
+
+Script: **orthogonality against the past estimate → split and remove $\boldsymbol\varepsilon_p$ → remove $\mathbf N(l)$ and $\mathbf u(l)$ by whiteness → cancel $\mathbf R$.**
+
+**Step 1: insert the structure and pull out $\mathbf M$ (Move 4).** Substituting @eq-structure into @eq-orth-M,
+
+$$
+E\big[(\mathbf v(l)-\mathbf M\hat{\mathbf v}_p-\mathbf G\mathbf X(l))\,\hat{\mathbf v}_p^T\big]=\mathbf 0
+\quad\Longrightarrow\quad
+E\big[(\mathbf v(l)-\mathbf G\mathbf X(l))\,\hat{\mathbf v}_p^T\big]=\mathbf M\mathbf R .
+$$
+
+**Step 2: a useful identity (Moves 1 and 3).** Split $\mathbf v(l-1)=\hat{\mathbf v}_p+\boldsymbol\varepsilon_p$ and use $E[\boldsymbol\varepsilon_p\hat{\mathbf v}_p^T]=\mathbf 0$:
+
+$$
+E\big[\mathbf v(l-1)\,\hat{\mathbf v}_p^T\big]=\mathbf R+E\big[\boldsymbol\varepsilon_p\hat{\mathbf v}_p^T\big]=\mathbf R .
+$$ {#eq-R}
+
+Measured against the estimate, the true state and its estimate are indistinguishable: the perpendicular part $\boldsymbol\varepsilon_p$ contributes nothing. In the plane, if $\mathbf v=\hat{\mathbf v}+\boldsymbol\varepsilon$ with $\boldsymbol\varepsilon\perp\hat{\mathbf v}$, then $\mathbf v\cdot\hat{\mathbf v}=\|\hat{\mathbf v}\|^2$.
+
+**Step 3: remove the observation noise (Move 2).** Insert $\mathbf X(l)=\mathbf C\mathbf v(l)+\mathbf N(l)$ on the left. Since $E[\mathbf N(l)\hat{\mathbf v}_p^T]=\mathbf 0$, the left side becomes $(\mathbf I-\mathbf G\mathbf C)\,E[\mathbf v(l)\hat{\mathbf v}_p^T]$.
+
+**Step 4: remove the input noise (Move 2).** Insert $\mathbf v(l)=\mathbf A\mathbf v(l-1)+\mathbf u(l)$. Since $E[\mathbf u(l)\hat{\mathbf v}_p^T]=\mathbf 0$, and by @eq-R, the left side becomes $(\mathbf I-\mathbf G\mathbf C)\mathbf A\,E[\mathbf v(l-1)\hat{\mathbf v}_p^T]=(\mathbf I-\mathbf G\mathbf C)\mathbf A\mathbf R$.
+
+**Step 5: cancel $\mathbf R$ (Move 4).** Equating both sides gives $\big[\mathbf M-(\mathbf I-\mathbf G\mathbf C)\mathbf A\big]\mathbf R=\mathbf 0$. With $\mathbf R$ invertible,
+
+$$
+\mathbf M(l)=\big(\mathbf I-\mathbf G(l)\mathbf C(l)\big)\mathbf A(l).
+$$ {#eq-M}
+
+::: {.callout-note collapse="true" title="The invertibility of R is an assumption, and a harmless one"}
+Nothing in the model forces $\mathbf R$ to be invertible; it is assumed. To see what it means, split $\mathbf v(l-1)=\hat{\mathbf v}_p+\boldsymbol\varepsilon_p$ and use orthogonality:
+
+$$
+\mathbf R=\mathbf K_v(l-1)-\mathbf K_\varepsilon(l-1\mid l-1),\qquad \mathbf K_v(l-1)\equiv E\big[\mathbf v(l-1)\mathbf v^T(l-1)\big].
+$$
+
+So $\mathbf R\succ0$ says that in every direction $\mathbf a$ the data have reduced the uncertainty: $\mathbf a^T\mathbf K_\varepsilon\mathbf a<\mathbf a^T\mathbf K_v\mathbf a$.
+
+The assumption does fail:
+
+- at $l=0$, where $\hat{\mathbf v}(-1\mid-1)=\mathbf 0$ and therefore $\mathbf R=\mathbf 0$;
+- whenever some state direction is invisible to the data, e.g. $\mathbf v=[v_1,v_2]^T$ with $\mathbf C=[1\ \ 0]$ and $v_2$ evolving independently of $v_1$, so that $\hat v_2\equiv 0$.
+
+It is nevertheless harmless. With $\mathbf D\equiv\mathbf M-(\mathbf I-\mathbf G\mathbf C)\mathbf A$, the equation $\mathbf D\mathbf R=\mathbf 0$ implies $\mathbf D\hat{\mathbf v}_p=\mathbf 0$ with probability one (@eq-cancel). Every $\mathbf M$ that solves the equation produces the same $\mathbf M\hat{\mathbf v}_p=(\mathbf I-\mathbf G\mathbf C)\mathbf A\hat{\mathbf v}_p$. Invertibility buys the *uniqueness* of $\mathbf M$, not a different estimate, and $(\mathbf I-\mathbf G\mathbf C)\mathbf A$ is always a valid choice.
+:::
+
+::: {.callout-tip title="Intuition: no surprise, no change"}
+Suppose the new observation equals exactly what the model expected, $\mathbf X(l)=\mathbf C\mathbf A\hat{\mathbf v}_p$. Then nothing should change: $\hat{\mathbf v}(l\mid l)=\mathbf A\hat{\mathbf v}_p$. With a general $\mathbf M$, @eq-structure gives $(\mathbf M+\mathbf G\mathbf C\mathbf A)\hat{\mathbf v}_p$, which equals $\mathbf A\hat{\mathbf v}_p$ for every $\hat{\mathbf v}_p$ only if $\mathbf M=(\mathbf I-\mathbf G\mathbf C)\mathbf A$. The orthogonality principle selects exactly the $\mathbf M$ that leaves a correct prediction untouched.
+:::
+
+# The filter equation, the predictor and the innovations {#sec-innovations}
+
+## The filter equation
+
+Substitute @eq-M into @eq-structure and rearrange:
+
+1. substitute: $\hat{\mathbf v}(l\mid l)=(\mathbf I-\mathbf G\mathbf C)\mathbf A\hat{\mathbf v}_p+\mathbf G\mathbf X(l)$;
+2. distribute: $\hat{\mathbf v}(l\mid l)=\mathbf A\hat{\mathbf v}_p-\mathbf G\mathbf C\mathbf A\hat{\mathbf v}_p+\mathbf G\mathbf X(l)$;
+3. factor $\mathbf G$ **on the left**, because matrix products do not commute and $\mathbf G$ is the leftmost factor in both terms:
+
+$$
+\hat{\mathbf v}(l\mid l)=\mathbf A(l)\hat{\mathbf v}(l-1\mid l-1)+\mathbf G(l)\big[\mathbf X(l)-\mathbf C(l)\mathbf A(l)\hat{\mathbf v}(l-1\mid l-1)\big].
+$$ {#eq-filter}
+
+## The one-step predictor {#sec-predictor}
+
+Look for $\hat{\mathbf v}(l\mid l-1)=\mathbf L(l)\hat{\mathbf v}_p$ and impose orthogonality against $\hat{\mathbf v}_p$:
+
+1. $E\big[(\mathbf v(l)-\mathbf L\hat{\mathbf v}_p)\hat{\mathbf v}_p^T\big]=\mathbf 0$ gives $\mathbf L\mathbf R=E\big[\mathbf v(l)\hat{\mathbf v}_p^T\big]$ (Move 4);
+2. by the state equation, $E\big[\mathbf v(l)\hat{\mathbf v}_p^T\big]=E\big[(\mathbf A\mathbf v(l-1)+\mathbf u(l))\hat{\mathbf v}_p^T\big]$;
+3. $\mathbf u(l)$ is fresh (Move 2), so this equals $\mathbf A\,E\big[\mathbf v(l-1)\hat{\mathbf v}_p^T\big]$;
+4. by @eq-R (Moves 1 and 3), this equals $\mathbf A\mathbf R$.
+
+So $(\mathbf L-\mathbf A)\mathbf R=\mathbf 0$, and
+
+$$
+\hat{\mathbf v}(l\mid l-1)=\mathbf A(l)\,\hat{\mathbf v}(l-1\mid l-1).
+$$ {#eq-onestep}
+
+As a matrix, $\mathbf L=\mathbf A$ is forced only when $\mathbf R$ is invertible, the same assumption as for $\mathbf M$. When $\mathbf R$ is singular, $\mathbf L\hat{\mathbf v}_p=\mathbf A\hat{\mathbf v}_p$ with probability one (@eq-cancel), so the prediction is the same.
+
+::: {.callout-tip title="A shortcut that needs no assumption"}
+@eq-onestep is @eq-predictor with $\ell_e=1$ and data up to $l-1$: estimate both sides of $\mathbf v(l)=\mathbf A\mathbf v(l-1)+\mathbf u(l)$ by linearity, with $\hat{\mathbf u}(l\mid l-1)=\mathbf 0$. This computes the estimate directly instead of identifying a matrix, so no invertibility is needed.
+:::
+
+## The innovations form {#sec-innov-form}
+
+Substituting @eq-onestep into @eq-filter gives the form that is easiest to read:
+
+$$
+\hat{\mathbf v}(l\mid l)=\hat{\mathbf v}(l\mid l-1)+\mathbf G(l)\,\mathbf e(l),\qquad
+\mathbf e(l)\equiv\mathbf X(l)-\mathbf C(l)\,\hat{\mathbf v}(l\mid l-1).
+$$ {#eq-innov}
+
+| Term | Name | Meaning |
+|:--------------------------|:----------------|:--------------------------------------------|
+| $\hat{\mathbf v}(l\mid l-1)=\mathbf A\hat{\mathbf v}_p$ | state prediction | the previous estimate moved one step by the model; the fresh kick $\mathbf u(l)$ is estimated as $\mathbf 0$ |
+| $\mathbf C\hat{\mathbf v}(l\mid l-1)$ | observation prediction | what the observation should look like; the fresh $\mathbf N(l)$ is estimated as $\mathbf 0$ |
+| $\mathbf e(l)$ | innovation | what the observation shows that the past could not predict ($q\times1$, observation space) |
+| $\mathbf G(l)$ | Kalman gain | maps the innovation into state space and sets how much to trust it ($p\times q$) |
+
+: Reading the innovations form {#tbl-innov}
+
+The innovation is genuinely new information. By @eq-innov-err below, $\mathbf e(l)=\mathbf C\boldsymbol\varepsilon(l\mid l-1)+\mathbf N(l)$; here $\boldsymbol\varepsilon(l\mid l-1)=\mathbf A\boldsymbol\varepsilon_p+\mathbf u(l)$ is orthogonal to $\mathbf X(0),\dots,\mathbf X(l-1)$ (Moves 3 and 2), and so is $\mathbf N(l)$ (Move 2).
+
+In the scalar case with $C=1$, @eq-filter reads
+
+$$
+\hat v(l\mid l)=(1-G)\cdot A\hat v_p+G\cdot X(l),
+$$
+
+a **weighted average of the prediction and the observation**, with $0<G<1$ (@sec-gain): $G\to0$ trusts the model, and $G\to1$ trusts the observation.
+
+# How the errors propagate {#sec-errors}
+
+Three equations feed every covariance computation that follows.
+
+**E1: the prediction error.**
+
+$$
+\boldsymbol\varepsilon(l\mid l-1)=\mathbf A\,\boldsymbol\varepsilon_p+\mathbf u(l).
+$$ {#eq-E1}
+
+Proof: by @eq-state and @eq-onestep, $\boldsymbol\varepsilon(l\mid l-1)=\mathbf v(l)-\hat{\mathbf v}(l\mid l-1)=\mathbf A\mathbf v(l-1)+\mathbf u(l)-\mathbf A\hat{\mathbf v}_p=\mathbf A\big(\mathbf v(l-1)-\hat{\mathbf v}_p\big)+\mathbf u(l)$.
+
+**E2: the filtered error.**
+
+$$
+\boldsymbol\varepsilon(l\mid l)=(\mathbf I-\mathbf G\mathbf C)\,\boldsymbol\varepsilon(l\mid l-1)-\mathbf G\mathbf N(l).
+$$ {#eq-E2}
+
+Proof: from @eq-innov, $\boldsymbol\varepsilon(l\mid l)=\mathbf v(l)-\hat{\mathbf v}(l\mid l-1)-\mathbf G\mathbf e(l)=\boldsymbol\varepsilon(l\mid l-1)-\mathbf G\mathbf e(l)$. Inserting $\mathbf X(l)=\mathbf C\mathbf v(l)+\mathbf N(l)$ into the innovation gives
+
+$$
+\mathbf e(l)=\mathbf C\big(\mathbf v(l)-\hat{\mathbf v}(l\mid l-1)\big)+\mathbf N(l)=\mathbf C\,\boldsymbol\varepsilon(l\mid l-1)+\mathbf N(l),
+$$ {#eq-innov-err}
+
+and collecting terms gives @eq-E2. With @eq-E1 it expands to $\boldsymbol\varepsilon(l\mid l)=(\mathbf I-\mathbf G\mathbf C)\big(\mathbf A\boldsymbol\varepsilon_p+\mathbf u(l)\big)-\mathbf G\mathbf N(l)$.
+
+**E3: the observation in terms of errors.**
+
+$$
+\begin{aligned}
+\mathbf X(l)&=\mathbf C\hat{\mathbf v}(l\mid l-1)+\mathbf C\boldsymbol\varepsilon(l\mid l-1)+\mathbf N(l)\\
+&=\mathbf C\mathbf A\hat{\mathbf v}_p+\mathbf C\mathbf A\boldsymbol\varepsilon_p+\mathbf C\mathbf u(l)+\mathbf N(l).
+\end{aligned}
+$$ {#eq-E3}
+
+Proof: split $\mathbf v(l)=\hat{\mathbf v}(l\mid l-1)+\boldsymbol\varepsilon(l\mid l-1)$ in @eq-obs; the second form follows from @eq-onestep and @eq-E1. In words: observation = predicted observation + innovation.
+
+::: {.callout-tip title="The life cycle of the error"}
+$$
+\boldsymbol\varepsilon_p\ \xrightarrow[\text{prediction}]{\ \times\mathbf A,\ +\,\mathbf u(l)\ }\ \boldsymbol\varepsilon(l\mid l-1)\ \xrightarrow[\text{update}]{\ \times(\mathbf I-\mathbf G\mathbf C),\ -\,\mathbf G\mathbf N(l)\ }\ \boldsymbol\varepsilon(l\mid l)
+$$
+
+Prediction inflates the error with a fresh kick; the update shrinks it by $(\mathbf I-\mathbf G\mathbf C)$ at the price of a little observation noise.
+:::
+
+**All errors have zero mean.** $E[\boldsymbol\varepsilon(-1\mid-1)]=E[\mathbf v(-1)]=\mathbf 0$ (@sec-init), and @eq-E1 and @eq-E2 map zero-mean errors to zero-mean errors because $\mathbf u$ and $\mathbf N$ have zero mean. Hence every $\mathbf K_\varepsilon$ is a covariance matrix.
+
+# Covariance prediction {#sec-cov-pred}
+
+$$
+\mathbf K_\varepsilon(l\mid l-1)=\mathbf A\,\mathbf K_\varepsilon(l-1\mid l-1)\,\mathbf A^T+\mathbf K_u .
+$$ {#eq-cov-pred}
+
+Proof, with $\mathbf u\equiv\mathbf u(l)$:
+
+1. definition: $\mathbf K_\varepsilon(l\mid l-1)=E\big[\boldsymbol\varepsilon(l\mid l-1)\boldsymbol\varepsilon^T(l\mid l-1)\big]$;
+2. insert @eq-E1: $\mathbf K_\varepsilon(l\mid l-1)=E\big[(\mathbf A\boldsymbol\varepsilon_p+\mathbf u)(\mathbf A\boldsymbol\varepsilon_p+\mathbf u)^T\big]$;
+3. transpose term by term: $(\mathbf A\boldsymbol\varepsilon_p+\mathbf u)^T=\boldsymbol\varepsilon_p^T\mathbf A^T+\mathbf u^T$;
+4. expand and pull out $\mathbf A$ (Move 4): $\mathbf A\,E[\boldsymbol\varepsilon_p\boldsymbol\varepsilon_p^T]\mathbf A^T+\mathbf A\,E[\boldsymbol\varepsilon_p\mathbf u^T]+E[\mathbf u\boldsymbol\varepsilon_p^T]\mathbf A^T+E[\mathbf u\mathbf u^T]$;
+5. the first term is $\mathbf A\mathbf K_\varepsilon(l-1\mid l-1)\mathbf A^T$; both cross terms vanish because $\boldsymbol\varepsilon_p$ is built from the past pool and $\mathbf u(l)$ is fresh (Move 2); the last term is $\mathbf K_u$ by @eq-noise with $k=l$.
+
+The vanishing cross term is not an extra assumption: it follows from whiteness and the uncorrelated initial state.
+
+**Intuition.** A linear map transforms a covariance as $\operatorname{Cov}(\mathbf A\boldsymbol\varepsilon)=\mathbf A\operatorname{Cov}(\boldsymbol\varepsilon)\mathbf A^T$. $\mathbf A$ appears on both sides because the outer product $\boldsymbol\varepsilon\boldsymbol\varepsilon^T$ contains the vector twice; in the scalar case, $\operatorname{Var}(a\varepsilon)=a^2\operatorname{Var}(\varepsilon)$. Uncorrelated uncertainties add: the old uncertainty carried forward by the model, plus the uncertainty of the new kick. In the first example, $\sigma^2_\varepsilon(l\mid l-1)=\tfrac14\sigma^2_\varepsilon(l-1\mid l-1)+1$.
+
+# The Kalman gain {#sec-gain}
+
+Script: **orthogonality against the newest observation → insert E2 and E3 → only the $\boldsymbol\varepsilon\boldsymbol\varepsilon$ and $\mathbf N\mathbf N$ products survive → solve a linear equation.**
+
+**Step 1: set up.** Insert @eq-E2 and the first form of @eq-E3 into @eq-orth-G:
+
+$$
+E\Big[\big((\mathbf I-\mathbf G\mathbf C)\boldsymbol\varepsilon(l\mid l-1)-\mathbf G\mathbf N(l)\big)\big(\mathbf C\boldsymbol\varepsilon(l\mid l-1)+\mathbf C\hat{\mathbf v}(l\mid l-1)+\mathbf N(l)\big)^T\Big]=\mathbf 0 .
+$$
+
+**Step 2: sort the six products** (@tbl-gain), writing $\boldsymbol\varepsilon\equiv\boldsymbol\varepsilon(l\mid l-1)$, $\hat{\mathbf v}\equiv\hat{\mathbf v}(l\mid l-1)$ and $\mathbf N\equiv\mathbf N(l)$ for brevity. Four vanish; two survive.
+
+| Product | Value | Reason |
+|:----------------------------------|:------------------------------------|:----------------------|
+| $(\mathbf I-\mathbf G\mathbf C)\,E[\boldsymbol\varepsilon\boldsymbol\varepsilon^T]\,\mathbf C^T$ | $(\mathbf I-\mathbf G\mathbf C)\mathbf K_\varepsilon(l\mid l-1)\mathbf C^T$ | survives |
+| $(\mathbf I-\mathbf G\mathbf C)\,E[\boldsymbol\varepsilon\hat{\mathbf v}^T]\,\mathbf C^T$ | $\mathbf 0$ | Moves 2 and 3 (@tbl-kill) |
+| $(\mathbf I-\mathbf G\mathbf C)\,E[\boldsymbol\varepsilon\mathbf N^T]$ | $\mathbf 0$ | Move 2 |
+| $-\mathbf G\,E[\mathbf N\boldsymbol\varepsilon^T]\,\mathbf C^T$ | $\mathbf 0$ | Move 2 |
+| $-\mathbf G\,E[\mathbf N\hat{\mathbf v}^T]\,\mathbf C^T$ | $\mathbf 0$ | Move 2 |
+| $-\mathbf G\,E[\mathbf N\mathbf N^T]$ | $-\mathbf G\mathbf K_N$ | survives |
+
+: The six products in the gain condition {#tbl-gain}
+
+**Step 3: collect the survivors.**
+
+$$
+\begin{aligned}
+&(\mathbf I-\mathbf G\mathbf C)\,\mathbf K_\varepsilon(l\mid l-1)\,\mathbf C^T-\mathbf G\mathbf K_N=\mathbf 0\\
+\Longleftrightarrow\quad&\mathbf K_\varepsilon(l\mid l-1)\,\mathbf C^T=\mathbf G\big(\mathbf C\mathbf K_\varepsilon(l\mid l-1)\mathbf C^T+\mathbf K_N\big).
+\end{aligned}
+$$ {#eq-gain-cond}
+
+**Step 4: solve.** The condition is linear in $\mathbf G$. The bracket is the innovation covariance $\mathbf K_e(l)\equiv E[\mathbf e(l)\mathbf e^T(l)]=\mathbf C\mathbf K_\varepsilon(l\mid l-1)\mathbf C^T+\mathbf K_N$, which is positive definite because $\mathbf K_N\succ0$. Hence
+
+$$
+\mathbf G(l)=\mathbf K_\varepsilon(l\mid l-1)\,\mathbf C^T(l)\big[\mathbf C(l)\mathbf K_\varepsilon(l\mid l-1)\mathbf C^T(l)+\mathbf K_N(l)\big]^{-1}.
+$$ {#eq-gain}
+
+::: {.callout-tip title="Intuition: the gain is a regression coefficient"}
+From @eq-innov-err and Move 2,
+
+$$
+E\big[\boldsymbol\varepsilon(l\mid l-1)\,\mathbf e^T(l)\big]=\mathbf K_\varepsilon(l\mid l-1)\mathbf C^T,\qquad E\big[\mathbf e(l)\mathbf e^T(l)\big]=\mathbf K_e(l),
+$$
+
+so
+
+$$
+\mathbf G=E\big[\boldsymbol\varepsilon(l\mid l-1)\,\mathbf e^T(l)\big]\Big(E\big[\mathbf e(l)\mathbf e^T(l)\big]\Big)^{-1}.
+$$
+
+This is the matrix version of $\operatorname{Cov}(Y,X)/\operatorname{Var}(X)$: the covariance between what we want to correct (the prediction error) and what we see (the innovation), divided by the variance of what we see. The correction $\mathbf G\mathbf e(l)$ is exactly the LMMSE estimate of the prediction error from the innovation. In the scalar case with $C=1$ and $P\equiv\sigma^2_\varepsilon(l\mid l-1)$, $G=P/(P+K_N)\in(0,1)$: an uncertain model with clean data ($P\gg K_N$) gives $G\to1$, and a confident model with noisy data ($P\ll K_N$) gives $G\to0$.
+:::
+
+# The covariance update {#sec-cov-update}
+
+## The Joseph form: valid for any gain
+
+@eq-E2 writes the filtered error as two parts that are uncorrelated by Move 2, since $\mathbf N(l)$ is fresh with respect to $\boldsymbol\varepsilon(l\mid l-1)$. Their covariances add:
+
+$$
+\mathbf K_\varepsilon(l\mid l)=(\mathbf I-\mathbf G\mathbf C)\,\mathbf K_\varepsilon(l\mid l-1)\,(\mathbf I-\mathbf G\mathbf C)^T+\mathbf G\mathbf K_N\mathbf G^T .
+$$ {#eq-joseph}
+
+No property of the optimal gain was used, so @eq-joseph gives the error covariance of the update for any $\mathbf G$.
+
+## Simplifying with the optimal gain
+
+Write $\mathbf K\equiv\mathbf K_\varepsilon(l\mid l-1)$.
+
+1. **Expand** the first term: $(\mathbf I-\mathbf G\mathbf C)\mathbf K(\mathbf I-\mathbf G\mathbf C)^T=\mathbf K-\mathbf G\mathbf C\mathbf K-\mathbf K\mathbf C^T\mathbf G^T+\mathbf G\mathbf C\mathbf K\mathbf C^T\mathbf G^T$.
+2. **Group** with $\mathbf G\mathbf K_N\mathbf G^T$: $\mathbf K_\varepsilon(l\mid l)=\mathbf K-\mathbf G\mathbf C\mathbf K-\mathbf K\mathbf C^T\mathbf G^T+\mathbf G\mathbf K_e\mathbf G^T$.
+3. **Use the gain condition** @eq-gain-cond, $\mathbf G\mathbf K_e=\mathbf K\mathbf C^T$, so that $\mathbf G\mathbf K_e\mathbf G^T=\mathbf K\mathbf C^T\mathbf G^T$.
+4. **Cancel** the two mixed terms:
+
+$$
+\mathbf K_\varepsilon(l\mid l)=\big[\mathbf I-\mathbf G(l)\mathbf C(l)\big]\,\mathbf K_\varepsilon(l\mid l-1).
+$$ {#eq-cov-update}
+
+The short form used the gain condition, so it holds only for the optimal gain. For any other gain, use @eq-joseph.
+
+::: {.callout-note collapse="true" title="Why the Kalman gain is optimal: completing the square"}
+Take any gain $\mathbf G=\mathbf G^\star+\boldsymbol\Delta$, where $\mathbf G^\star$ is @eq-gain, and insert it into the grouped form of step 2. Using $\mathbf G^\star\mathbf K_e=\mathbf K\mathbf C^T$ and its transpose $\mathbf K_e\mathbf G^{\star T}=\mathbf C\mathbf K$, all terms linear in $\boldsymbol\Delta$ cancel, and
+
+$$
+\mathbf K_\varepsilon(l\mid l)\big|_{\mathbf G}=\mathbf K_\varepsilon(l\mid l)\big|_{\mathbf G^\star}+\boldsymbol\Delta\,\mathbf K_e\,\boldsymbol\Delta^T\ \succeq\ \mathbf K_\varepsilon(l\mid l)\big|_{\mathbf G^\star}.
+$$
+
+Every deviation from the Kalman gain adds the positive semidefinite term $\boldsymbol\Delta\mathbf K_e\boldsymbol\Delta^T$. So $\mathbf G^\star$ minimizes the error covariance in every direction at once, and in particular its trace $E\|\boldsymbol\varepsilon(l\mid l)\|^2$.
+:::
+
+**Intuition.** For the optimal gain, $\mathbf G\mathbf C\mathbf K=\mathbf G\mathbf K_e\mathbf G^T$, so @eq-cov-update can also be read as
+
+$$
+\mathbf K_\varepsilon(l\mid l)=\mathbf K_\varepsilon(l\mid l-1)-\mathbf G\mathbf K_e\mathbf G^T :
+$$
+
+updated uncertainty = predicted uncertainty − the part the innovation explained. In the scalar case with $C=1$,
+
+$$
+\sigma^2_\varepsilon(l\mid l)=(1-G)P=\frac{P\,K_N}{P+K_N}
+\quad\Longleftrightarrow\quad
+\frac{1}{\sigma^2_\varepsilon(l\mid l)}=\frac1P+\frac1{K_N}:
+$$
+
+precisions (inverse variances) add, because the update merges two uncorrelated sources of information about $v(l)$: the prediction and the observation.
+
+# The complete recursion {#sec-summary}
+
+## Initial conditions {#sec-init}
+
+Observations start at $l=0$, so the recursion needs $\hat{\mathbf v}(-1\mid-1)$ and $\mathbf K_\varepsilon(-1\mid-1)$. With no data, the LMMSE estimate of a random vector is its mean, and the error is the vector itself minus that mean:
+
+$$
+\begin{aligned}
+\hat{\mathbf v}(-1\mid-1)&=E[\mathbf v(-1)]=\mathbf 0,\qquad
+\boldsymbol\varepsilon(-1\mid-1)=\mathbf v(-1),\\
+\mathbf K_\varepsilon(-1\mid-1)&=E\big[\mathbf v(-1)\mathbf v^T(-1)\big].
+\end{aligned}
+$$ {#eq-init}
+
+Before any observation, the uncertainty is the prior covariance of the state.
+
+## The algorithm
+
+::: {.callout-important title="Kalman filter"}
+**Initialize** with @eq-init. Then, for $l=0,1,2,\dots$:
+
+**1. Predict (time update)**
+
+$$
+\begin{aligned}
+\hat{\mathbf v}(l\mid l-1)&=\mathbf A(l)\hat{\mathbf v}(l-1\mid l-1)\\
+\mathbf K_\varepsilon(l\mid l-1)&=\mathbf A(l)\mathbf K_\varepsilon(l-1\mid l-1)\mathbf A^T(l)+\mathbf K_u(l)
+\end{aligned}
+$$
+
+**2. Gain**
+
+$$
+\mathbf G(l)=\mathbf K_\varepsilon(l\mid l-1)\mathbf C^T(l)\big[\mathbf C(l)\mathbf K_\varepsilon(l\mid l-1)\mathbf C^T(l)+\mathbf K_N(l)\big]^{-1}
+$$
+
+**3. Update (measurement update)**
+
+$$
+\begin{aligned}
+\hat{\mathbf v}(l\mid l)&=\hat{\mathbf v}(l\mid l-1)+\mathbf G(l)\big[\mathbf X(l)-\mathbf C(l)\hat{\mathbf v}(l\mid l-1)\big]\\
+\mathbf K_\varepsilon(l\mid l)&=\big[\mathbf I-\mathbf G(l)\mathbf C(l)\big]\mathbf K_\varepsilon(l\mid l-1)
+\end{aligned}
+$$
+
+**4. Output** $\hat{\mathbf S}(l)=\mathbf C(l)\hat{\mathbf v}(l\mid l)$.
+:::
+
+The time update pushes the estimate and its covariance through the dynamics; the measurement update blends in the innovation. The covariance and gain recursions never touch the data.
+
+## Closing the loop: the recursion is the LMMSE estimate {#sec-loop}
+
+The derivation imposed orthogonality only against $\hat{\mathbf v}_p$ and $\mathbf X(l)$, and it used Move 3 at time $l-1$. Induction shows that nothing was lost.
+
+**Base.** $\hat{\mathbf v}(-1\mid-1)=\mathbf 0$ is the LMMSE estimate when there are no data.
+
+**Step.** Suppose $\hat{\mathbf v}(l-1\mid l-1)$ is the LMMSE estimate from $\mathbf X(0),\dots,\mathbf X(l-1)$. By the expanded form of @eq-E2, for every $k\le l-1$,
+
+$$
+\begin{aligned}
+E\big[\boldsymbol\varepsilon(l\mid l)\mathbf X^T(k)\big]
+&=(\mathbf I-\mathbf G\mathbf C)\big(\mathbf A\,E[\boldsymbol\varepsilon_p\mathbf X^T(k)]+E[\mathbf u(l)\mathbf X^T(k)]\big)-\mathbf G\,E[\mathbf N(l)\mathbf X^T(k)]\\
+&=\mathbf 0
+\end{aligned}
+$$
+
+by Move 3 at time $l-1$ and Move 2; and $E[\boldsymbol\varepsilon(l\mid l)\mathbf X^T(l)]=\mathbf 0$ by the choice of $\mathbf G$. The error is orthogonal to all of $\mathbf X(0),\dots,\mathbf X(l)$, so $\hat{\mathbf v}(l\mid l)$ is the LMMSE estimate from all the data.
+
+A single vector, $\hat{\mathbf v}(l-1\mid l-1)$, carries everything the past observations can say about the future; the recursive structure costs nothing.
+
+## Is the gain available in closed form? {#sec-gain-closed}
+
+- **For one step, yes.** @eq-gain-cond is linear in $\mathbf G$, so @eq-gain is explicit once $\mathbf K_\varepsilon(l\mid l-1)$ is known.
+- **Over time, in general no.** Combining the predict, gain and update steps gives a single recursion for $\mathbf P(l)\equiv\mathbf K_\varepsilon(l\mid l-1)$, the **Riccati recursion**:
+
+$$
+\begin{aligned}
+\mathbf P(l+1)&=\mathbf A(l+1)\,\mathbf K_\varepsilon(l\mid l)\,\mathbf A^T(l+1)+\mathbf K_u(l+1),\\
+\mathbf K_\varepsilon(l\mid l)&=\mathbf P(l)-\mathbf P(l)\mathbf C^T(l)\big[\mathbf C(l)\mathbf P(l)\mathbf C^T(l)+\mathbf K_N(l)\big]^{-1}\mathbf C(l)\mathbf P(l).
+\end{aligned}
+$$ {#eq-riccati}
+
+$\mathbf P$ appears inside an inverse, so the recursion is nonlinear and is normally iterated step by step. The scalar time-invariant case is an exception with an explicit formula (@sec-closed-form).
+
+- **In practice this does not matter.** No data enter @eq-riccati, so the gains and covariances can be computed in advance.
+
+## What "optimal" means {#sec-optimality}
+
+Only means and covariances were used. The Kalman filter is therefore the best **linear** estimator for any distributions with these second-order statistics. If the initial state and the noises are jointly Gaussian, the LMMSE estimate coincides with the conditional mean, and the filter is the best estimator of **any** form (MMSE).
+
+# Example: a first-order scalar model {#sec-example-scalar}
+
+Consider
+
+$$
+v(l)=\tfrac12\,v(l-1)+w(l),\quad K_w=1,\qquad X(l)=v(l)+N(l),\quad K_N=\tfrac87,
+$$
+
+so $A=\tfrac12$, $C=1$, and $w$ plays the role of the input noise. Since $C=1$, the signal estimate is $\hat S(l)=\hat v(l\mid l)$, and @eq-filter becomes
+
+$$
+\hat S(l)=\tfrac12\hat S(l-1)+G(l)\Big[X(l)-\tfrac12\hat S(l-1)\Big].
+$$
+
+All covariance matrices are scalars:
+
+$$
+\begin{aligned}
+\sigma^2_\varepsilon(l\mid l-1)&=\tfrac14\,\sigma^2_\varepsilon(l-1\mid l-1)+1,\\
+G(l)&=\frac{\sigma^2_\varepsilon(l\mid l-1)}{\sigma^2_\varepsilon(l\mid l-1)+\frac87},\\
+\sigma^2_\varepsilon(l\mid l)&=\big(1-G(l)\big)\,\sigma^2_\varepsilon(l\mid l-1).
+\end{aligned}
+$$
+
+The recursion starts from the prior variance of the signal. In steady state $\sigma_v^2=\tfrac14\sigma_v^2+1$, so $\sigma^2_\varepsilon(-1\mid-1)=\sigma_v^2=\tfrac43$.
+
+| $l$ | $\sigma^2_\varepsilon(l\mid l-1)$ | $G(l)$ | $\sigma^2_\varepsilon(l\mid l)$ |
+|:-:|:-:|:-:|:-:|
+| $0$ | $1.3333\ (=4/3)$ | $0.5385\ (=7/13)$ | $0.6154\ (=8/13)$ |
+| $1$ | $1.1538\ (=15/13)$ | $0.5024\ (=105/209)$ | $0.5742\ (=120/209)$ |
+| $2$ | $1.1435$ | $0.5001$ | $0.5716$ |
+| $3$ | $1.1429$ | $0.5000$ | $0.5714$ |
+| $\infty$ | $8/7$ | $1/2$ | $4/7$ |
+
+: Gain and error variances of the first-order example {#tbl-scalar}
+
+The gain settles within a few steps (@fig-scalar).
+
+```{python}
+#| label: fig-scalar
+#| fig-cap: "First-order example. Left: the gain from the recursion (circles) and from the closed form (line), converging to 1/2. Right: the prediction and filtered error variances, converging to 8/7 and 4/7."
+n = 8
+l = np.arange(n)
+p_pred, gain, p_filt = scalar_kalman(n)
+lf = np.linspace(0, n - 1, 200)
+fig, axs = plt.subplots(1, 2, figsize=(7.2, 2.8))
+ax = axs[0]
+ax.plot(lf, gain_closed_form(lf), color="C0", lw=1.2, label="closed form")
+ax.plot(l, gain, "o", color="C0", ms=5, mfc="white", label="recursion")
+ax.axhline(0.5, ls="--", color="0.45", lw=1)
+ax.set_xlabel(r"$l$")
+ax.set_ylabel(r"$G(l)$")
+ax.set_title("Kalman gain", fontsize=10)
+ax.legend(frameon=False)
+ax = axs[1]
+ax.plot(l, p_pred, "o-", ms=4, lw=1.2, color="C1", label=r"$\sigma^2_\varepsilon(l\mid l-1)$")
+ax.plot(l, p_filt, "s-", ms=4, lw=1.2, color="C2", label=r"$\sigma^2_\varepsilon(l\mid l)$")
+ax.axhline(8 / 7, ls="--", color="C1", lw=0.8, alpha=0.7)
+ax.axhline(4 / 7, ls="--", color="C2", lw=0.8, alpha=0.7)
+ax.set_xlabel(r"$l$")
+ax.set_ylabel("error variance")
+ax.set_title("Error variances", fontsize=10)
+ax.legend(frameon=False)
+fig.tight_layout()
+plt.show()
+```
+
+## A closed-form gain {#sec-closed-form}
+
+Write $p_l\equiv\sigma^2_\varepsilon(l\mid l-1)$.
+
+**Step 1: one recursion.** Since $1-G=\frac{K_N}{p+K_N}$, the filtered variance is $\frac{p_lK_N}{p_l+K_N}$. Inserting it into the prediction step,
+
+$$
+p_{l+1}=\frac14\cdot\frac{\frac87\,p_l}{p_l+\frac87}+1=\frac{9p_l+8}{7p_l+8}.
+$$
+
+**Step 2: fixed points.** A map of this linear-fractional (Möbius) form becomes a plain multiplication in coordinates built from its fixed points: $p=\frac{9p+8}{7p+8}\Leftrightarrow 7p^2-p-8=0\Leftrightarrow p\in\{\tfrac87,\,-1\}$.
+
+**Step 3: change of variable.** Let $w_l\equiv\frac{p_l-8/7}{p_l+1}$. From step 1,
+
+$$
+p_{l+1}-\tfrac87=\frac{p_l-\frac87}{7p_l+8},\qquad p_{l+1}+1=\frac{16\,(p_l+1)}{7p_l+8},
+$$
+
+and dividing the two gives $w_{l+1}=\tfrac1{16}w_l$. With $p_0=\tfrac14\cdot\tfrac43+1=\tfrac43$, $w_0=\frac{4/3-8/7}{4/3+1}=\frac4{49}$, so $w_l=\frac4{49}\,16^{-l}$.
+
+**Step 4: back-substitute.** $p_l=\frac{8/7+w_l}{1-w_l}$, and $G(l)=\frac{p_l}{p_l+8/7}$ simplifies to
+
+$$
+G(l)=\frac{98\cdot16^l+7}{196\cdot16^l-1},\qquad \sigma^2_\varepsilon(l\mid l)=K_N\,G(l)=\tfrac87\,G(l).
+$$ {#eq-closed-gain}
+
+Check: $G(0)=\tfrac{105}{195}=\tfrac7{13}$ and $G(1)=\tfrac{1575}{3135}=\tfrac{105}{209}$, as in @tbl-scalar, and $G(l)\to\tfrac12$.
+
+The ratio $\tfrac1{16}$ is not an accident. It is the slope of the map at its stable fixed point, $\frac{16}{(7p+8)^2}\big|_{p=8/7}=\frac1{16}$. For any scalar model with $C=1$ this slope equals $\big(a(1-G_\infty)\big)^2$, here $\big(\tfrac12\cdot\tfrac12\big)^2$: the square of the pole of the steady-state filter below. This is why @tbl-scalar has converged by $l=3$.
+
+## Steady state
+
+With $G=\tfrac12$ the filter is time-invariant:
+
+$$
+\hat S(l)=\tfrac12\hat S(l-1)+\tfrac12\Big[X(l)-\tfrac12\hat S(l-1)\Big]=\tfrac14\hat S(l-1)+\tfrac12X(l),
+$$ {#eq-steady}
+
+a first-order recursive filter with pole $\tfrac14$. The steady-state variances also illustrate the precision rule of @sec-cov-update: $\frac1{4/7}=\frac74=\frac1{8/7}+\frac1{8/7}$. The prediction and the observation are equally reliable (both have variance $\tfrac87$), which is exactly why the gain is $\tfrac12$.
+
+# Example: a time-varying two-dimensional model {#sec-example-tv}
+
+Nothing in the algorithm requires constant matrices. Here the system switches between two modes at every step, mode 1 at even $l$ and mode 2 at odd $l$:
+
+$$
+\mathbf A_1=\begin{bmatrix}1.1&0.1\\0&0.9\end{bmatrix},\quad \mathbf C_1=\begin{bmatrix}1&0\end{bmatrix};\qquad
+\mathbf A_2=\begin{bmatrix}0.9&-0.1\\0.1&1.1\end{bmatrix},\quad \mathbf C_2=\begin{bmatrix}0&1\end{bmatrix}.
+$$
+
+Only one state component is observed at each step, and the two are observed in turn. The noises are $\mathbf K_u=q\,\mathbf I_2$ and $K_N=r$. The prior is $\mathbf v(-1)\sim\mathcal N(\mathbf 0,\mathbf I_2)$, so the filter starts from $\hat{\mathbf v}(-1\mid-1)=\mathbf 0$ and $\mathbf K_\varepsilon(-1\mid-1)=\mathbf I_2$. Fifty steps are simulated for $(q,r)=(0.1,0.1)$ and $(10,10)$. @fig-tv shows the true states, the estimates, and bands of $\pm2$ standard deviations taken from the diagonal of $\mathbf K_\varepsilon(l\mid l)$.
+
+```{python}
+#| label: fig-tv
+#| fig-cap: "Time-varying model. True states (solid), Kalman estimates (dashed) and bands of plus or minus two standard deviations from the filtered error covariance, for low noise (left) and high noise (right)."
+A_modes = [np.array([[1.1, 0.1], [0.0, 0.9]]), np.array([[0.9, -0.1], [0.1, 1.1]])]
+C_modes = [np.array([1.0, 0.0]), np.array([0.0, 1.0])]
+P0 = np.eye(2)
+
+def run_tv(q, r, N=50, seed=1):
+    """Simulate the switching model and run the Kalman filter."""
+    rng = np.random.default_rng(seed)
+    v = rng.multivariate_normal(np.zeros(2), P0)      # v(-1)
+    vhat, K = np.zeros(2), P0.copy()                    # initial conditions
+    V, Vh, SD = (np.empty((N, 2)) for _ in range(3))
+    for t in range(N):
+        A, C = A_modes[t % 2], C_modes[t % 2]
+        v = A @ v + rng.normal(0.0, np.sqrt(q), 2)
+        x = C @ v + rng.normal(0.0, np.sqrt(r))
+        v_pred = A @ vhat                               # predict
+        K_pred = A @ K @ A.T + q * np.eye(2)
+        Ke = C @ K_pred @ C + r                         # innovation variance
+        G = K_pred @ C / Ke                             # gain
+        vhat = v_pred + G * (x - C @ v_pred)            # update
+        K = K_pred - np.outer(G, C @ K_pred)
+        V[t], Vh[t], SD[t] = v, vhat, np.sqrt(np.diag(K))
+    return V, Vh, SD
+
+settings = [(0.1, 0.1, "low noise: $K_u=0.1\\,I$, $K_N=0.1$"),
+            (10.0, 10.0, "high noise: $K_u=10\\,I$, $K_N=10$")]
+fig, axs = plt.subplots(2, 2, figsize=(7.2, 4.8), sharex=True)
+for j, (q, r, title) in enumerate(settings):
+    V, Vh, SD = run_tv(q, r, seed=1 + j)
+    t = np.arange(V.shape[0])
+    for i in range(2):
+        ax = axs[i, j]
+        ax.fill_between(t, Vh[:, i] - 2 * SD[:, i], Vh[:, i] + 2 * SD[:, i],
+                        color="C0", alpha=0.18, lw=0, label=r"$\pm 2$ std")
+        ax.plot(t, V[:, i], color="0.15", lw=1.2, label="true")
+        ax.plot(t, Vh[:, i], "--", color="C3", lw=1.2, label="estimate")
+        ax.set_ylabel(rf"$v_{i + 1}(l)$")
+        if i == 0:
+            ax.set_title(title, fontsize=10)
+        else:
+            ax.set_xlabel(r"$l$")
+axs[0, 0].legend(frameon=False, fontsize=8, loc="best")
+fig.tight_layout()
+plt.show()
+```
+
+- **The bands breathe.** At each step only one component is measured, so its band narrows while the other band widens. The update acts only through $\mathbf C(l)$, whereas the prediction inflates every direction.
+- **The filter's own covariance is honest.** Most true values stay inside the bands, about 95% as expected for Gaussian errors.
+- **Both settings track equally well relative to their scale.** Multiplying $\mathbf K_u$ and $\mathbf K_N$ by the same factor multiplies every covariance by that factor but leaves the gain @eq-gain unchanged, because the factor cancels between $\mathbf K_\varepsilon\mathbf C^T$ and the inverse. Only the first few gains differ here, because the prior covariance $\mathbf I_2$ was not scaled.
+- **Time variation needed no special treatment.** It enters only through $\mathbf A(l)$ and $\mathbf C(l)$.
+
+# Kalman versus Wiener {#sec-vs-wiener}
+
+| Aspect | Kalman filter | Wiener filter |
+|---|---|---|
+| Model | state-variable model with known $\mathbf A(l)$, $\mathbf C(l)$, $\mathbf K_u(l)$, $\mathbf K_N(l)$ | correlation functions of signal and noise |
+| Statistics | may vary with time | stationary |
+| Computation | recursive: a fixed amount of work per new sample | the whole window enters one linear system, or one fixed filter |
+| Data flow | sequential, suited to real-time use | a block of data, or a fixed filter in steady state |
+| Time variation | the gain follows changes in the known model | assumes a fixed environment |
+| Optimality | best linear estimator; best of all estimators if Gaussian | best linear estimator for stationary processes |
+| Cost | matrix operations in the state dimension at every step | light once the filter is designed |
+
+: The Kalman and Wiener filters compared {#tbl-vs}
+
+"Adaptive" should be read with care here: the Kalman gain follows the model it is given, but the filter does not learn unknown statistics.
+
+The two filters are not rivals. The Kalman filter generalizes the Wiener filter to time-varying statistics, and for a stable time-invariant model the gain converges, the filter becomes time-invariant, and it coincides with the causal Wiener filter that uses the entire past. For the first-order example this common filter is @eq-steady.
+
+::: {.callout-note collapse="true" title="Check: the steady-state filter solves the Wiener–Hopf equation"}
+For the first-order model, $K_S(m)=\tfrac43\big(\tfrac12\big)^{|m|}$ and $K_X(m)=K_S(m)+\tfrac87\,\delta(m)$. A causal filter $\hat S(l)=\sum_{k\ge0}h_kX(l-k)$ is optimal when its error is orthogonal to every past observation, which is the Wiener–Hopf condition
+
+$$
+\sum_{k\ge0}h_k\,K_X(j-k)=K_S(j)\qquad\text{for all } j\ge0 .
+$$
+
+The steady-state filter @eq-steady has $h_k=\tfrac12\big(\tfrac14\big)^k$. Splitting the sum at $k=j$,
+
+$$
+\sum_{k\ge0}\Big(\tfrac14\Big)^k\Big(\tfrac12\Big)^{|j-k|}
+=\underbrace{\Big(\tfrac12\Big)^j\sum_{k=0}^{j}\Big(\tfrac12\Big)^k}_{2(1/2)^j-(1/4)^j}
++\underbrace{2^j\sum_{k>j}\Big(\tfrac18\Big)^k}_{(1/4)^j/7}
+=2\Big(\tfrac12\Big)^j-\tfrac67\Big(\tfrac14\Big)^j ,
+$$
+
+so
+
+$$
+\sum_{k\ge0}h_kK_X(j-k)=\tfrac43\cdot\tfrac12\Big[2\Big(\tfrac12\Big)^j-\tfrac67\Big(\tfrac14\Big)^j\Big]+\tfrac87\cdot\tfrac12\Big(\tfrac14\Big)^j=\tfrac43\Big(\tfrac12\Big)^j=K_S(j).
+$$
+
+The steady-state Kalman filter is the Wiener filter for this problem. Numerically, a long FIR Wiener filter reproduces the taps $\tfrac12\big(\tfrac14\big)^k$ to machine precision.
+:::
+
+# How to remember the derivations {#sec-memory}
+
+## One script per result
+
+| Result | Start from | Moves | What survives |
+|:---------------------|:------------------|:------------------------------|:---------------------|
+| $\hat{\mathbf S}=\mathbf C\hat{\mathbf v}$ (@eq-signal) | optimality of $\hat{\mathbf v}$ | 3 (linearity) | — |
+| predictor (@eq-predictor) | unrolled state equation | 3 (linearity), 2 (future kicks $\to\mathbf 0$) | $\boldsymbol\Phi\hat{\mathbf v}(l\mid l)$ |
+| $\mathbf M=(\mathbf I-\mathbf G\mathbf C)\mathbf A$ (@eq-M) | orthogonality against $\hat{\mathbf v}_p$ | 4 (pull), 1 + 3 (@eq-R), 2 (remove $\mathbf N$, $\mathbf u$), 4 (cancel) | $(\mathbf I-\mathbf G\mathbf C)\mathbf A\mathbf R$ on the left side |
+| filter equation (@eq-filter) | structure and $\mathbf M$ | distribute, factor $\mathbf G$ on the left | — |
+| one-step predictor (@eq-onestep) | orthogonality against $\hat{\mathbf v}_p$ | 2 (remove $\mathbf u$), 1 + 3, 4 | $\mathbf A\mathbf R$ on the right side |
+| E1, E2, E3 (@eq-E1 to @eq-E3) | definitions of the errors | 1 (split); innovation $=\mathbf C\boldsymbol\varepsilon+\mathbf N$ | — |
+| covariance prediction (@eq-cov-pred) | E1 | 4 (pull), 2 (cross terms) | $\mathbf A\mathbf K\mathbf A^T+\mathbf K_u$ |
+| gain (@eq-gain) | orthogonality against $\mathbf X(l)$ | E2 and E3; 2 and 3 remove four of six products | the $\boldsymbol\varepsilon\boldsymbol\varepsilon$ and $\mathbf N\mathbf N$ terms |
+| covariance update (@eq-cov-update) | E2, giving the Joseph form | the gain condition cancels the mixed terms | $\mathbf K-\mathbf G\mathbf C\mathbf K$ |
+| initial conditions (@eq-init) | no data | LMMSE estimate = mean | $\mathbf 0$ and the prior covariance |
+
+: Every derivation as a short script {#tbl-scripts}
+
+## Five sentences
+
+1. **Predict with the model; correct with the surprise.**
+2. **Fresh noise is blind to the past** (whiteness, assumed); **the optimal error is blind to its own data** (orthogonality, earned).
+3. **Prediction inflates**, $\mathbf A\mathbf K\mathbf A^T+\mathbf K_u$; **the update deflates**, $(\mathbf I-\mathbf G\mathbf C)\mathbf K$.
+4. **The gain is a regression coefficient:** $\mathbf G=\operatorname{Cov}(\boldsymbol\varepsilon,\mathbf e)\operatorname{Cov}(\mathbf e)^{-1}$, with $\boldsymbol\varepsilon$ the prediction error and $\mathbf e$ the innovation.
+5. **No surprise, no change** forces $\mathbf M=(\mathbf I-\mathbf G\mathbf C)\mathbf A$.
+
+## Common traps
+
+- **Truth versus estimate.** The input noise is absent from the predictor but present in its error.
+- **Matrix order.** Factor $\mathbf G$ on the left; a covariance transforms as $\mathbf A\mathbf K\mathbf A^T$, not $\mathbf A^2\mathbf K$.
+- **Invertibility of $\mathbf R$** is assumed and fails at $l=0$. It buys the uniqueness of $\mathbf M$ and $\mathbf L$, not a different estimate.
+- **The short covariance update** $(\mathbf I-\mathbf G\mathbf C)\mathbf K$ requires the optimal gain; otherwise use the Joseph form.
+- **"Uncorrelated" always has a reason:** whiteness or orthogonality. Naming it prevents silent mistakes.
+
+# Practice problems {#sec-practice}
+
+**Problem 1 (prediction horizon).** For a time-invariant model, show that $\mathbf K(\ell_e)\equiv\mathbf K_\varepsilon(l+\ell_e\mid l)$ satisfies $\mathbf K(\ell_e+1)=\mathbf A\mathbf K(\ell_e)\mathbf A^T+\mathbf K_u$. For the first example in steady state, compute $K(1)$, $K(2)$ and the limit.
+
+::: {.callout-tip collapse="true" title="Solution"}
+The true state obeys $\mathbf v(l+\ell_e+1)=\mathbf A\mathbf v(l+\ell_e)+\mathbf u(l+\ell_e+1)$, and the prediction obeys $\hat{\mathbf v}(l+\ell_e+1\mid l)=\mathbf A\hat{\mathbf v}(l+\ell_e\mid l)$ because the new kick is estimated as zero. Subtracting, $\boldsymbol\varepsilon(l+\ell_e+1\mid l)=\mathbf A\boldsymbol\varepsilon(l+\ell_e\mid l)+\mathbf u(l+\ell_e+1)$. The kick is fresh with respect to everything in the old error (Move 2), so the covariances add.
+
+With $a=\tfrac12$, $K_u=1$ and $K(0)=\tfrac47$: $K(1)=\tfrac17+1=\tfrac87$, the steady one-step prediction variance, as it should be; $K(2)=\tfrac27+1=\tfrac97$; and the limit solves $K=\tfrac14K+1$, so $K=\tfrac43$, the prior variance (@fig-horizon).
+:::
+
+**Problem 2 (a cross term).** Show that $E\big[\boldsymbol\varepsilon(l\mid l-1)\hat{\mathbf v}^T(l\mid l-1)\big]=\mathbf 0$, and name the move behind each step.
+
+::: {.callout-tip collapse="true" title="Solution"}
+By @eq-E1 and @eq-onestep,
+
+$$
+E\big[(\mathbf A\boldsymbol\varepsilon_p+\mathbf u(l))(\mathbf A\hat{\mathbf v}_p)^T\big]
+=\mathbf A\,E[\boldsymbol\varepsilon_p\hat{\mathbf v}_p^T]\,\mathbf A^T+E[\mathbf u(l)\hat{\mathbf v}_p^T]\,\mathbf A^T .
+$$
+
+The first term vanishes by Move 3 (the optimal error is orthogonal to the estimate built from its own data), the second by Move 2 ($\mathbf u(l)$ is fresh). The result is natural: the one-step prediction is itself an LMMSE estimate from $\mathbf X(0),\dots,\mathbf X(l-1)$, so its error is orthogonal to it.
+:::
+
+**Problem 3 (random walk).** Let $v(l)=v(l-1)+u(l)$ with $K_u=q$, and $X(l)=v(l)+N(l)$ with $K_N=r$. Find the steady-state prediction variance $P$ and gain $G$, and interpret the limits $r\to0$ and $q\to0$.
+
+::: {.callout-tip collapse="true" title="Solution"}
+In steady state, $P=\frac{P\,r}{P+r}+q$. Multiplying by $P+r$ gives $P^2-qP-qr=0$, so
+
+$$
+P=\frac{q+\sqrt{q^2+4qr}}{2},\qquad G=\frac{P}{P+r}.
+$$
+
+- $r\to0$: $P\to q$ and $G\to1$. The observations are perfect, so the filter copies them.
+- $q\to0$: $P\approx\sqrt{qr}$ and $G\approx\sqrt{q/r}\to0$. The state hardly moves, so the filter averages over a long memory and gives each new observation little weight.
+:::
+
+**Problem 4 (the innovation).** Show that $\mathbf e(l)$ is orthogonal to $\mathbf X(k)$ for every $k\le l-1$, and that $E\big[\mathbf e(l)\mathbf e^T(l)\big]=\mathbf C\mathbf K_\varepsilon(l\mid l-1)\mathbf C^T+\mathbf K_N$.
+
+::: {.callout-tip collapse="true" title="Solution"}
+By @eq-innov-err and @eq-E1, $\mathbf e(l)=\mathbf C\mathbf A\boldsymbol\varepsilon_p+\mathbf C\mathbf u(l)+\mathbf N(l)$. For $k\le l-1$, $E[\boldsymbol\varepsilon_p\mathbf X^T(k)]=\mathbf 0$ by Move 3, and $E[\mathbf u(l)\mathbf X^T(k)]=E[\mathbf N(l)\mathbf X^T(k)]=\mathbf 0$ by Move 2, so $E[\mathbf e(l)\mathbf X^T(k)]=\mathbf 0$.
+
+For the covariance, $E\big[(\mathbf C\boldsymbol\varepsilon(l\mid l-1)+\mathbf N(l))(\mathbf C\boldsymbol\varepsilon(l\mid l-1)+\mathbf N(l))^T\big]$ has vanishing cross terms by Move 2, leaving $\mathbf C\mathbf K_\varepsilon(l\mid l-1)\mathbf C^T+\mathbf K_N$. Since every earlier innovation is built from earlier observations, the innovations are also mutually uncorrelated: the filter turns the observations into a white sequence of genuinely new information.
+:::
+
+**Problem 5 (the first step is an ordinary LMMSE estimate).** Show that at $l=0$ the filter gives $\hat{\mathbf v}(0\mid0)=\mathbf K_{vX}\mathbf K_X^{-1}\mathbf X(0)$, where $\mathbf K_{vX}=E[\mathbf v(0)\mathbf X^T(0)]$ and $\mathbf K_X=E[\mathbf X(0)\mathbf X^T(0)]$.
+
+::: {.callout-tip collapse="true" title="Solution"}
+From @eq-init, $\hat{\mathbf v}(0\mid-1)=\mathbf A\cdot\mathbf 0=\mathbf 0$ and $\mathbf K_\varepsilon(0\mid-1)=\mathbf A\,E[\mathbf v(-1)\mathbf v^T(-1)]\,\mathbf A^T+\mathbf K_u=E[\mathbf v(0)\mathbf v^T(0)]\equiv\mathbf K_v(0)$, since $\mathbf v(0)=\mathbf A\mathbf v(-1)+\mathbf u(0)$ with uncorrelated terms. The update then gives $\hat{\mathbf v}(0\mid0)=\mathbf G(0)\mathbf X(0)$ with $\mathbf G(0)=\mathbf K_v(0)\mathbf C^T\big(\mathbf C\mathbf K_v(0)\mathbf C^T+\mathbf K_N\big)^{-1}$. Because $\mathbf K_{vX}=E[\mathbf v(0)(\mathbf C\mathbf v(0)+\mathbf N(0))^T]=\mathbf K_v(0)\mathbf C^T$ and $\mathbf K_X=\mathbf C\mathbf K_v(0)\mathbf C^T+\mathbf K_N$, this is $\mathbf K_{vX}\mathbf K_X^{-1}\mathbf X(0)$.
+
+The first step is the familiar one-shot LMMSE estimate. Every later step does the same thing, with the prediction and its covariance playing the role of the prior.
+:::

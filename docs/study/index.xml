@@ -10,7 +10,1170 @@
 <atom:link href="https://dreamian.github.io/study/index.xml" rel="self" type="application/rss+xml"/>
 <description></description>
 <generator>quarto-1.10.19</generator>
-<lastBuildDate>Thu, 10 Dec 2026 15:00:00 GMT</lastBuildDate>
+<lastBuildDate>Fri, 11 Dec 2026 15:00:00 GMT</lastBuildDate>
+<item>
+  <title>Waveform Estimation II: The Kalman Filter</title>
+  <link>https://dreamian.github.io/study/communication/random-signal-theory/13-linear-waveform-estimation-kalman.html</link>
+  <description><![CDATA[ 
+
+
+
+
+<p>The Wiener filter is the best linear estimator when the signal and the noise are stationary and a fixed block of data is processed at once. Two things break that picture in practice: the statistics change over time, and the observations arrive one at a time, so solving a new linear system at every step is wasteful. The Kalman filter handles both. It describes the signal with a <strong>state-variable model</strong> and computes the linear minimum mean-squared error (LMMSE) estimate <strong>recursively</strong>, updating the previous estimate with each new observation.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="The whole filter in one sentence">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>The whole filter in one sentence
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p><strong>Predict with the model; correct with the surprise.</strong> The state is moved forward by the model, the new observation is compared with what the model expected, and the difference is fed back through a gain.</p>
+</div>
+</div>
+<p>Every derivation below explains one part of that sentence:</p>
+<ol type="1">
+<li>the model and the notation, including four moves from which every proof is built (Section&nbsp;1, Section&nbsp;2);</li>
+<li>prediction by propagating the state (Section&nbsp;3);</li>
+<li>the recursive estimator: the matrix <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M(l)">, the one-step predictor and the innovations form (Section&nbsp;4 to Section&nbsp;6);</li>
+<li>error propagation, covariance prediction, the gain and the covariance update (Section&nbsp;7 to Section&nbsp;10);</li>
+<li>the complete algorithm and why it is optimal (Section&nbsp;11);</li>
+<li>two examples and the link to the Wiener filter (Section&nbsp;12 to Section&nbsp;14);</li>
+<li>a memory map of all derivations, and practice problems (Section&nbsp;15, Section&nbsp;16).</li>
+</ol>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div id="fig-roadmap" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-roadmap-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div>
+<pre class="mermaid mermaid-js" data-label="fig-roadmap">flowchart TD
+  A["State model and noise assumptions"] --&gt; B["Four moves: split, whiteness, orthogonality, pull and cancel"]
+  B --&gt; C["Prediction: unroll the state equation"]
+  B --&gt; D["Structure: new estimate = M x old estimate + G x new observation"]
+  D --&gt; E["M = (I - GC) A"]
+  E --&gt; F["Filter equation"]
+  C --&gt; G["One-step predictor = A x old estimate"]
+  F --&gt; H["Innovations form"]
+  G --&gt; H
+  H --&gt; I["Error recursions"]
+  I --&gt; J["Covariance prediction"]
+  I --&gt; K["Kalman gain"]
+  J --&gt; K
+  K --&gt; L["Covariance update"]
+  L --&gt;|"next step"| J
+</pre>
+</div>
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-roadmap-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: How the results depend on each other. Each arrow is one short derivation.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<section id="sec-model" class="level1" data-number="1">
+<h1 data-number="1"><span class="header-section-number">1</span> The state-variable model</h1>
+<section id="state-and-observation-equations" class="level2" data-number="1.1">
+<h2 data-number="1.1" class="anchored" data-anchor-id="state-and-observation-equations"><span class="header-section-number">1.1</span> State and observation equations</h2>
+<p>A random signal is modeled as white noise passed through a linear system whose memory is held in a <strong>state vector</strong> <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l)">. The <strong>state equation</strong> says how the state evolves:</p>
+<p><span id="eq-state"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20v(l)=%5Cmathbf%20A(l)%5C,%5Cmathbf%20v(l-1)+%5Cmathbf%20u(l).%0A%5Ctag%7B1%7D"></span></p>
+<p>The <strong>state-transition matrix</strong> <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A(l)"> moves the state one step forward in time, and the <strong>input noise</strong> <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> is the random kick the state receives at that step. The <strong>observation equation</strong> says what we see:</p>
+<p><span id="eq-obs"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20X(l)=%5Cunderbrace%7B%5Cmathbf%20C(l)%5C,%5Cmathbf%20v(l)%7D_%7B%5Cmathbf%20S(l)%7D+%5Cmathbf%20N(l).%0A%5Ctag%7B2%7D"></span></p>
+<p>The signal <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20S(l)"> is a linear combination of state components selected by the <strong>observation matrix</strong> <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C(l)">, and the observation adds noise <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N(l)">. Every matrix may depend on <img src="https://latex.codecogs.com/png.latex?l">, which is what makes the model suitable for time-varying statistics.</p>
+<div id="tbl-notation" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-notation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Model quantities and their sizes
+</figcaption>
+<div aria-describedby="tbl-notation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Symbol</th>
+<th>Size</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l)"></td>
+<td><img src="https://latex.codecogs.com/png.latex?p%5Ctimes%201"></td>
+<td>state vector</td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A(l)"></td>
+<td><img src="https://latex.codecogs.com/png.latex?p%5Ctimes%20p"></td>
+<td>state-transition matrix (known, deterministic)</td>
+</tr>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"></td>
+<td><img src="https://latex.codecogs.com/png.latex?p%5Ctimes%201"></td>
+<td>input noise, covariance <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_u(l)"></td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(l)"></td>
+<td><img src="https://latex.codecogs.com/png.latex?q%5Ctimes%201"></td>
+<td>observation vector</td>
+</tr>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C(l)"></td>
+<td><img src="https://latex.codecogs.com/png.latex?q%5Ctimes%20p"></td>
+<td>observation matrix (known, deterministic)</td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20S(l)=%5Cmathbf%20C(l)%5Cmathbf%20v(l)"></td>
+<td><img src="https://latex.codecogs.com/png.latex?q%5Ctimes%201"></td>
+<td>signal vector</td>
+</tr>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N(l)"></td>
+<td><img src="https://latex.codecogs.com/png.latex?q%5Ctimes%201"></td>
+<td>observation noise, covariance <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_N(l)"></td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G(l)"></td>
+<td><img src="https://latex.codecogs.com/png.latex?p%5Ctimes%20q"></td>
+<td>Kalman gain (Section&nbsp;9)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-noise" class="level2" data-number="1.2">
+<h2 data-number="1.2" class="anchored" data-anchor-id="sec-noise"><span class="header-section-number">1.2</span> Noise assumptions</h2>
+<p>Both noises have zero mean and are white:</p>
+<p><span id="eq-noise"><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5B%5Cmathbf%20u(k)%5Cmathbf%20u%5ET(l)%5Cbig%5D=%5Cmathbf%20K_u(l)%5C,%5Cdelta(k-l),%5Cqquad%0AE%5Cbig%5B%5Cmathbf%20N(k)%5Cmathbf%20N%5ET(l)%5Cbig%5D=%5Cmathbf%20K_N(l)%5C,%5Cdelta(k-l).%0A%5Ctag%7B3%7D"></span></p>
+<ul>
+<li><strong>“White” refers to time.</strong> Noise vectors at different times are uncorrelated, but the components of one vector may be correlated with each other: <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_u(l)"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_N(l)"> need not be diagonal.</li>
+<li><strong>The two noises are mutually uncorrelated</strong> at all times, and both are uncorrelated with the initial state <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(-1)">, which has zero mean. Observations start at <img src="https://latex.codecogs.com/png.latex?l=0">.</li>
+<li><strong><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_N(l)%5Csucc%200"></strong>: every observation component is noisy. This guarantees the inverse in the gain (Section&nbsp;9).</li>
+<li>Gaussian noise is the usual assumption, but the derivation uses only means and covariances; Section&nbsp;11.5 explains what Gaussianity adds.</li>
+</ul>
+</section>
+<section id="estimating-the-signal-means-estimating-the-state" class="level2" data-number="1.3">
+<h2 data-number="1.3" class="anchored" data-anchor-id="estimating-the-signal-means-estimating-the-state"><span class="header-section-number">1.3</span> Estimating the signal means estimating the state</h2>
+<p>The LMMSE estimate of the signal is the observation matrix applied to the LMMSE estimate of the state:</p>
+<p><span id="eq-signal"><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%7B%5Cmathbf%20S%7D(l)=%5Cmathbf%20C(l)%5C,%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l).%0A%5Ctag%7B4%7D"></span></p>
+<p>The reason is that <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C(l)"> is deterministic: the signal error <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C(l)%5Cbig(%5Cmathbf%20v(l)-%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)%5Cbig)"> is orthogonal to the data whenever the state error is, and orthogonality is exactly the optimality condition. From here on the target is the state.</p>
+</section>
+</section>
+<section id="sec-toolkit" class="level1" data-number="2">
+<h1 data-number="2"><span class="header-section-number">2</span> Notation and the four moves</h1>
+<section id="estimates-indexed-by-the-data-they-use" class="level2" data-number="2.1">
+<h2 data-number="2.1" class="anchored" data-anchor-id="estimates-indexed-by-the-data-they-use"><span class="header-section-number">2.1</span> Estimates indexed by the data they use</h2>
+<p><img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20m)"> denotes the LMMSE estimate of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l)"> from the observations <img src="https://latex.codecogs.com/png.latex?%5C%7B%5Cmathbf%20X(0),%5Cdots,%5Cmathbf%20X(m)%5C%7D">. With it come the error and its covariance:</p>
+<p><span id="eq-error-def"><img src="https://latex.codecogs.com/png.latex?%0A%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20m)=%5Cmathbf%20v(l)-%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20m),%5Cqquad%0A%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20m)=E%5Cbig%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20m)%5C,%5Cboldsymbol%5Cvarepsilon%5ET(l%5Cmid%20m)%5Cbig%5D.%0A%5Ctag%7B5%7D"></span></p>
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?m=l">: the <strong>filtered</strong> estimate <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)">;</li>
+<li><img src="https://latex.codecogs.com/png.latex?m%3Cl">: a <strong>prediction</strong>; the most important one is the <strong>one-step predictor</strong> <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)">.</li>
+</ul>
+<p>All errors have zero mean (Section&nbsp;7), so <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon"> is indeed a covariance.</p>
+<div class="callout callout-style-default callout-note callout-titled" title="Shorthand used inside derivations">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Shorthand used inside derivations
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D_p%5Cequiv%5Chat%7B%5Cmathbf%20v%7D(l-1%5Cmid%20l-1)"> and <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon_p%5Cequiv%5Cboldsymbol%5Cvarepsilon(l-1%5Cmid%20l-1)">: the <strong>p</strong>revious filtered estimate and its error.</li>
+<li><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R%5Cequiv%20E%5Cbig%5B%5Chat%7B%5Cmathbf%20v%7D_p%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D">: the correlation matrix of the previous estimate.</li>
+<li><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A,%5Cmathbf%20C,%5Cmathbf%20G,%5Cmathbf%20M,%5Cmathbf%20K_u,%5Cmathbf%20K_N"> written without an argument are evaluated at time <img src="https://latex.codecogs.com/png.latex?l">.</li>
+</ul>
+</div>
+</div>
+</section>
+<section id="sec-moves" class="level2" data-number="2.2">
+<h2 data-number="2.2" class="anchored" data-anchor-id="sec-moves"><span class="header-section-number">2.2</span> The four moves</h2>
+<p>Every proof in this note is a short script built from four moves. Learn them once, and each derivation becomes bookkeeping.</p>
+<p><strong>Move 1: Split.</strong> Write the truth as estimate plus error:</p>
+<p><span id="eq-split"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20v(m)=%5Chat%7B%5Cmathbf%20v%7D(m%5Cmid%20n)+%5Cboldsymbol%5Cvarepsilon(m%5Cmid%20n).%0A%5Ctag%7B6%7D"></span></p>
+<p>Use it whenever an unknown true state sits next to an estimate inside an expectation.</p>
+<p><strong>Move 2: Whiteness (a model assumption).</strong> Collect everything random that happened before time <img src="https://latex.codecogs.com/png.latex?l"> in the <em>past pool</em></p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathcal%20P_%7Bl-1%7D=%5C%7B%5Cmathbf%20v(-1),%5C%20%5Cmathbf%20u(0),%5Cdots,%5Cmathbf%20u(l-1),%5C%20%5Cmathbf%20N(0),%5Cdots,%5Cmathbf%20N(l-1)%5C%7D.%0A"></p>
+<p>Every state, observation, estimate or error that involves only times up to <img src="https://latex.codecogs.com/png.latex?l-1"> is a linear combination of the pool; so is any estimate built from <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(0),%5Cdots,%5Cmathbf%20X(l-1)">, including the prediction <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)">. The <strong>fresh noises</strong> <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N(l)"> are uncorrelated with every element of the pool and with each other, hence with anything built from the pool. In addition, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N(l)"> is uncorrelated with <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l)"> and <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)">, which add only <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> to the pool.</p>
+<p><strong>Move 3: Orthogonality (a property of the optimal estimate).</strong> The error of an LMMSE estimate is orthogonal to every linear function of the data it used:</p>
+<p><span id="eq-orth"><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5B%5Cboldsymbol%5Cvarepsilon(m%5Cmid%20m)%5C,%5Cmathbf%20Z%5ET%5Cbig%5D=%5Cmathbf%200%5Cquad%5Ctext%7Bfor%20every%20%7D%20%5Cmathbf%20Z%20%5Ctext%7B%20built%20linearly%20from%20%7D%20%5Cmathbf%20X(0),%5Cdots,%5Cmathbf%20X(m),%0A%5Ctag%7B7%7D"></span></p>
+<p>in particular for <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20Z=%5Chat%7B%5Cmathbf%20v%7D(m%5Cmid%20m)"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20Z=%5Cmathbf%20X(k)">, <img src="https://latex.codecogs.com/png.latex?k%5Cle%20m">. Geometrically, <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D"> is the orthogonal projection of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v"> onto the subspace spanned by the data, and <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon"> is the perpendicular remainder. A consequence is the <strong>linearity of LMMSE estimates</strong>: for deterministic <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20B_1,%5Cmathbf%20B_2">, the estimate of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20B_1%5Cmathbf%20x+%5Cmathbf%20B_2%5Cmathbf%20y"> is <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20B_1%5Chat%7B%5Cmathbf%20x%7D+%5Cmathbf%20B_2%5Chat%7B%5Cmathbf%20y%7D">, because the combined error <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20B_1(%5Cmathbf%20x-%5Chat%7B%5Cmathbf%20x%7D)+%5Cmathbf%20B_2(%5Cmathbf%20y-%5Chat%7B%5Cmathbf%20y%7D)"> is still orthogonal to the data.</p>
+<p><strong>Move 4: Pull out, then cancel.</strong> Deterministic matrices leave expectations: <img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20B_1%5Cmathbf%20x%5Cmathbf%20y%5ET%5Cmathbf%20B_2%5D=%5Cmathbf%20B_1E%5B%5Cmathbf%20x%5Cmathbf%20y%5ET%5D%5Cmathbf%20B_2">. If an equation reduces to <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20D%5Cmathbf%20R=%5Cmathbf%200"> for a correlation matrix <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R=E%5B%5Cmathbf%20z%5Cmathbf%20z%5ET%5D">, then <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20D=%5Cmathbf%200"> when <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R"> is invertible. When <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R"> is singular, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20D%5Cmathbf%20z=%5Cmathbf%200"> with probability one anyway, because</p>
+<p><span id="eq-cancel"><img src="https://latex.codecogs.com/png.latex?%0AE%5C%7C%5Cmathbf%20D%5Cmathbf%20z%5C%7C%5E2=%5Coperatorname%7Btr%7D%5Cbig(%5Cmathbf%20D%5Cmathbf%20R%5Cmathbf%20D%5ET%5Cbig)=0%20.%0A%5Ctag%7B8%7D"></span></p>
+<p>Either way, anything computed as <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20D%5Cmathbf%20z"> is unaffected.</p>
+<div class="callout callout-style-default callout-important callout-titled" title="Two different reasons for 'uncorrelated'">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Important</span>Two different reasons for ‘uncorrelated’
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p><strong>Whiteness</strong> is assumed about the model: <em>fresh noise is blind to the past</em>. <strong>Orthogonality</strong> is earned by optimality: <em>the optimal error is blind to the data it was built from</em>. Whenever a cross term vanishes, name which of the two removed it.</p>
+</div>
+</div>
+<div id="tbl-kill" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-kill-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: The cross terms that vanish in this note, and why
+</figcaption>
+<div aria-describedby="tbl-kill-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 51%">
+<col style="width: 40%">
+<col style="width: 8%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Expectation</th>
+<th style="text-align: left;">Zero because</th>
+<th style="text-align: center;">Move</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20u(l)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D">, <img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20u(l)%5Cboldsymbol%5Cvarepsilon_p%5ET%5D"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> is fresh; the others come from the past pool</td>
+<td style="text-align: center;">2</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20u(l)%5Cmathbf%20X%5ET(k)%5D">, <img src="https://latex.codecogs.com/png.latex?k%5Cle%20l-1"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> is fresh; <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(k)"> comes from the past pool</td>
+<td style="text-align: center;">2</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20N(l)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D">, <img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20N(l)%5Chat%7B%5Cmathbf%20v%7D%5ET(l%5Cmid%20l-1)%5D"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N(l)"> is fresh</td>
+<td style="text-align: center;">2</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20N(l)%5Cboldsymbol%5Cvarepsilon%5ET(l%5Cmid%20l-1)%5D"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N(l)"> is fresh; the error adds only <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> to the pool</td>
+<td style="text-align: center;">2</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?E%5B%5Cboldsymbol%5Cvarepsilon_p%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D">, <img src="https://latex.codecogs.com/png.latex?E%5B%5Cboldsymbol%5Cvarepsilon_p%5Cmathbf%20X%5ET(k)%5D">, <img src="https://latex.codecogs.com/png.latex?k%5Cle%20l-1"></td>
+<td style="text-align: left;">optimal error against its own data</td>
+<td style="text-align: center;">3</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?E%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)%5Chat%7B%5Cmathbf%20v%7D%5ET(l%5Cmid%20l-1)%5D"></td>
+<td style="text-align: left;">equals <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%20E%5B%5Cboldsymbol%5Cvarepsilon_p%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D%5Cmathbf%20A%5ET+E%5B%5Cmathbf%20u(l)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D%5Cmathbf%20A%5ET"></td>
+<td style="text-align: center;">2, 3</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?E%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)%5Cmathbf%20X%5ET(l)%5D"></td>
+<td style="text-align: left;">optimal error against the newest data; this condition <em>defines</em> <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G"></td>
+<td style="text-align: center;">3</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+</section>
+<section id="sec-prediction" class="level1" data-number="3">
+<h1 data-number="3"><span class="header-section-number">3</span> Prediction by propagating the state</h1>
+<p>Given <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(0),%5Cdots,%5Cmathbf%20X(l)">, we want the signal <img src="https://latex.codecogs.com/png.latex?%5Cell_e%5Cge%201"> steps ahead, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20S(l+%5Cell_e)">. The data stop at time <img src="https://latex.codecogs.com/png.latex?l">, so the only bridge to the future is the state equation, and the operator that carries the state one step forward is <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A">. This is why products of state-transition matrices appear in every prediction formula.</p>
+<section id="unrolling-the-state-equation" class="level2" data-number="3.1">
+<h2 data-number="3.1" class="anchored" data-anchor-id="unrolling-the-state-equation"><span class="header-section-number">3.1</span> Unrolling the state equation</h2>
+<p>Substitute Equation&nbsp;1 into itself:</p>
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?%5Cell_e=1">: <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l+1)=%5Cmathbf%20A(l+1)%5Cmathbf%20v(l)+%5Cmathbf%20u(l+1)">;</li>
+<li><img src="https://latex.codecogs.com/png.latex?%5Cell_e=2">: insert the line above into <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l+2)=%5Cmathbf%20A(l+2)%5Cmathbf%20v(l+1)+%5Cmathbf%20u(l+2)"> to get <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l+2)=%5Cmathbf%20A(l+2)%5Cmathbf%20A(l+1)%5Cmathbf%20v(l)+%5Cmathbf%20A(l+2)%5Cmathbf%20u(l+1)+%5Cmathbf%20u(l+2)">.</li>
+</ul>
+<p>In general,</p>
+<p><span id="eq-unroll"><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Cmathbf%20v(l+%5Cell_e)&amp;=%5Cboldsymbol%5CPhi%5C,%5Cmathbf%20v(l)+%5Csum_%7Bk=1%7D%5E%7B%5Cell_e%7D%5Cboldsymbol%5CPhi_k%5C,%5Cmathbf%20u(l+k),%5C%5C%0A%5Cboldsymbol%5CPhi&amp;=%5Cmathbf%20A(l+%5Cell_e)%5Ccdots%5Cmathbf%20A(l+1),%5Cqquad%0A%5Cboldsymbol%5CPhi_k=%5Cmathbf%20A(l+%5Cell_e)%5Ccdots%5Cmathbf%20A(l+k+1).%0A%5Cend%7Baligned%7D%0A%5Ctag%7B9%7D"></span></p>
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5CPhi"> is the chain of transitions applied to today’s state, with the latest transition on the left.</li>
+<li><img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5CPhi_k"> is the chain that the kick <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l+k)"> still has to pass through after it enters; for <img src="https://latex.codecogs.com/png.latex?k=%5Cell_e"> the chain is empty and <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5CPhi_%7B%5Cell_e%7D=%5Cmathbf%20I">.</li>
+<li>Check with <img src="https://latex.codecogs.com/png.latex?%5Cell_e=2">: <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5CPhi=%5Cmathbf%20A(l+2)%5Cmathbf%20A(l+1)">, <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5CPhi_1=%5Cmathbf%20A(l+2)">, <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5CPhi_2=%5Cmathbf%20I">.</li>
+</ul>
+<p>Unrolling splits the future state into a part the data can inform, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l)">, and a part they cannot, the future kicks.</p>
+</section>
+<section id="estimating-each-part" class="level2" data-number="3.2">
+<h2 data-number="3.2" class="anchored" data-anchor-id="estimating-each-part"><span class="header-section-number">3.2</span> Estimating each part</h2>
+<ol type="1">
+<li><strong>Linearity (Move 3).</strong> Estimate each term of Equation&nbsp;9 separately: <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l+%5Cell_e%5Cmid%20l)=%5Cboldsymbol%5CPhi%5C,%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)+%5Csum_k%5Cboldsymbol%5CPhi_k%5C,%5Chat%7B%5Cmathbf%20u%7D(l+k%5Cmid%20l)">.</li>
+<li><strong>Future kicks are estimated as zero (Move 2).</strong> For <img src="https://latex.codecogs.com/png.latex?k%5Cge1">, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l+k)"> is fresh relative to <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(0),%5Cdots,%5Cmathbf%20X(l)">. Try the candidate estimate <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%200">: its error is <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l+k)"> itself, which is already orthogonal to all the data, so the orthogonality condition holds and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%200"> is optimal. A quantity that leaves no trace in the data is best guessed by its mean.</li>
+</ol>
+<p>Therefore</p>
+<p><span id="eq-predictor"><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Chat%7B%5Cmathbf%20v%7D(l+%5Cell_e%5Cmid%20l)&amp;=%5Cboldsymbol%5CPhi%5C,%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l),%5C%5C%0A%5Chat%7B%5Cmathbf%20S%7D(l+%5Cell_e%5Cmid%20l)&amp;=%5Cmathbf%20C(l+%5Cell_e)%5Cmathbf%20A(l+%5Cell_e)%5Cmathbf%20A(l+%5Cell_e-1)%5Ccdots%5Cmathbf%20A(l+1)%5C,%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l).%0A%5Cend%7Baligned%7D%0A%5Ctag%7B10%7D"></span></p>
+<p>Read the signal predictor from right to left: start from today’s estimate, apply the transitions one step at a time, and convert the state to the signal with <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C">. In the time-invariant case, <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20S%7D(l+%5Cell_e%5Cmid%20l)=%5Cmathbf%20C%5Cmathbf%20A%5E%7B%5Cell_e%7D%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)">. With the scalar <img src="https://latex.codecogs.com/png.latex?a=%5Ctfrac12"> of Section&nbsp;12, for instance, <img src="https://latex.codecogs.com/png.latex?%5Chat%20v(l+2%5Cmid%20l)=%5Ctfrac14%5C,%5Chat%20v(l%5Cmid%20l)">: a state that halves every step is best predicted by halving the current estimate twice.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="Why no input noise appears in the predictor">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Why no input noise appears in the predictor
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Put the truth and the estimate side by side:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Cmathbf%20S(l+%5Cell_e)&amp;=%5Cmathbf%20C(l+%5Cell_e)%5CBig%5B%5Cboldsymbol%5CPhi%5C,%5Cmathbf%20v(l)+%5Csum_%7Bk%7D%5Cboldsymbol%5CPhi_k%5C,%5Cmathbf%20u(l+k)%5CBig%5D,%5C%5C%0A%5Chat%7B%5Cmathbf%20S%7D(l+%5Cell_e%5Cmid%20l)&amp;=%5Cmathbf%20C(l+%5Cell_e)%5CBig%5B%5Cboldsymbol%5CPhi%5C,%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)+%5Csum_%7Bk%7D%5Cboldsymbol%5CPhi_k%5C,%5Cunderbrace%7B%5Chat%7B%5Cmathbf%20u%7D(l+k%5Cmid%20l)%7D_%7B=%5C,%5Cmathbf%200%7D%5CBig%5D.%0A%5Cend%7Baligned%7D%0A"></p>
+<p>Each unknown is replaced by its estimate: <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l)%5Cto%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l+k)%5Cto%5Cmathbf%200">. The kicks are not deleted; they are estimated as zero, and they reappear in the error.</p>
+</div>
+</div>
+</section>
+<section id="the-kicks-reappear-in-the-error" class="level2" data-number="3.3">
+<h2 data-number="3.3" class="anchored" data-anchor-id="the-kicks-reappear-in-the-error"><span class="header-section-number">3.3</span> The kicks reappear in the error</h2>
+<p>Subtracting Equation&nbsp;10 from Equation&nbsp;9 gives</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cboldsymbol%5Cvarepsilon(l+%5Cell_e%5Cmid%20l)=%5Cboldsymbol%5CPhi%5C,%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)+%5Csum_%7Bk=1%7D%5E%7B%5Cell_e%7D%5Cboldsymbol%5CPhi_k%5C,%5Cmathbf%20u(l+k).%0A"></p>
+<p>In its covariance all cross terms vanish by Move 2: <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)"> is built from the pool up to time <img src="https://latex.codecogs.com/png.latex?l">, each <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l+k)"> is fresh, and kicks at different times are uncorrelated. Hence</p>
+<p><span id="eq-pred-cov"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20K_%5Cvarepsilon(l+%5Cell_e%5Cmid%20l)=%5Cboldsymbol%5CPhi%5C,%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)%5C,%5Cboldsymbol%5CPhi%5ET+%5Csum_%7Bk=1%7D%5E%7B%5Cell_e%7D%5Cboldsymbol%5CPhi_k%5C,%5Cmathbf%20K_u(l+k)%5C,%5Cboldsymbol%5CPhi_k%5ET.%0A%5Ctag%7B11%7D"></span></p>
+<p>Each extra step adds one more kick term. For a stable time-invariant model (all eigenvalues of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A"> inside the unit circle), <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5CPhi=%5Cmathbf%20A%5E%7B%5Cell_e%7D%5Cto%5Cmathbf%200">: the prediction decays to the prior mean <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%200">, and the error covariance approaches the stationary covariance of the state, the solution of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_v=%5Cmathbf%20A%5Cmathbf%20K_v%5Cmathbf%20A%5ET+%5Cmathbf%20K_u">. Far enough ahead, the data say nothing (Figure&nbsp;2).</p>
+<div id="cell-fig-horizon" class="cell" data-execution_count="2">
+<div class="cell-output cell-output-display">
+<div id="fig-horizon" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-horizon-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://dreamian.github.io/study/communication/random-signal-theory/13-linear-waveform-estimation-kalman_files/figure-html/fig-horizon-output-1.png" width="671" height="296" class="figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-horizon-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: Prediction error variance against the horizon for the scalar model of the first example (a = 1/2, unit input-noise variance), starting from the steady filtered variance 4/7. It rises to the prior variance 4/3.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</section>
+</section>
+<section id="sec-structure" class="level1" data-number="4">
+<h1 data-number="4"><span class="header-section-number">4</span> The recursive estimator</h1>
+<section id="the-structure" class="level2" data-number="4.1">
+<h2 data-number="4.1" class="anchored" data-anchor-id="the-structure"><span class="header-section-number">4.1</span> The structure</h2>
+<p>The previous filtered estimate summarizes all old data, and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(l)"> is the only new information. So we look for a filtered estimate of the form</p>
+<p><span id="eq-structure"><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)=%5Cmathbf%20M(l)%5C,%5Chat%7B%5Cmathbf%20v%7D(l-1%5Cmid%20l-1)+%5Cmathbf%20G(l)%5C,%5Cmathbf%20X(l).%0A%5Ctag%7B12%7D"></span></p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M(l)"> decides how the old summary is carried forward, and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G(l)"> how much of the new observation is let in. Both are chosen to minimize <img src="https://latex.codecogs.com/png.latex?E%5C%7C%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)%5C%7C%5E2">. Restricting the estimator to this form loses nothing, as Section&nbsp;11.3 shows once all the pieces are in place.</p>
+</section>
+<section id="two-orthogonality-conditions" class="level2" data-number="4.2">
+<h2 data-number="4.2" class="anchored" data-anchor-id="two-orthogonality-conditions"><span class="header-section-number">4.2</span> Two orthogonality conditions</h2>
+<p>The estimate Equation&nbsp;12 is a linear combination of the components of <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D_p"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(l)">. By the orthogonality principle, the error must be orthogonal to each of them:</p>
+<p><span id="eq-orth-M"><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)%5C,%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D=%5Cmathbf%200%5Cqquad%5Ctext%7B(determines%20%7D%20%5Cmathbf%20M),%0A%5Ctag%7B13%7D"></span></p>
+<p><span id="eq-orth-G"><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)%5C,%5Cmathbf%20X%5ET(l)%5Cbig%5D=%5Cmathbf%200%5Cqquad%5Ctext%7B(determines%20%7D%20%5Cmathbf%20G).%0A%5Ctag%7B14%7D"></span></p>
+<p>Each is a matrix equation: entry <img src="https://latex.codecogs.com/png.latex?(i,j)"> states that error component <img src="https://latex.codecogs.com/png.latex?i"> is orthogonal to component <img src="https://latex.codecogs.com/png.latex?j"> of the regressor. For a two-dimensional state, Equation&nbsp;13 is four scalar equations.</p>
+</section>
+</section>
+<section id="sec-M" class="level1" data-number="5">
+<h1 data-number="5"><span class="header-section-number">5</span> Deriving M(l)</h1>
+<p>Script: <strong>orthogonality against the past estimate → split and remove <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon_p"> → remove <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N(l)"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> by whiteness → cancel <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R">.</strong></p>
+<p><strong>Step 1: insert the structure and pull out <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M"> (Move 4).</strong> Substituting Equation&nbsp;12 into Equation&nbsp;13,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5B(%5Cmathbf%20v(l)-%5Cmathbf%20M%5Chat%7B%5Cmathbf%20v%7D_p-%5Cmathbf%20G%5Cmathbf%20X(l))%5C,%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D=%5Cmathbf%200%0A%5Cquad%5CLongrightarrow%5Cquad%0AE%5Cbig%5B(%5Cmathbf%20v(l)-%5Cmathbf%20G%5Cmathbf%20X(l))%5C,%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D=%5Cmathbf%20M%5Cmathbf%20R%20.%0A"></p>
+<p><strong>Step 2: a useful identity (Moves 1 and 3).</strong> Split <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l-1)=%5Chat%7B%5Cmathbf%20v%7D_p+%5Cboldsymbol%5Cvarepsilon_p"> and use <img src="https://latex.codecogs.com/png.latex?E%5B%5Cboldsymbol%5Cvarepsilon_p%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D=%5Cmathbf%200">:</p>
+<p><span id="eq-R"><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5B%5Cmathbf%20v(l-1)%5C,%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D=%5Cmathbf%20R+E%5Cbig%5B%5Cboldsymbol%5Cvarepsilon_p%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D=%5Cmathbf%20R%20.%0A%5Ctag%7B15%7D"></span></p>
+<p>Measured against the estimate, the true state and its estimate are indistinguishable: the perpendicular part <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon_p"> contributes nothing. In the plane, if <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v=%5Chat%7B%5Cmathbf%20v%7D+%5Cboldsymbol%5Cvarepsilon"> with <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon%5Cperp%5Chat%7B%5Cmathbf%20v%7D">, then <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v%5Ccdot%5Chat%7B%5Cmathbf%20v%7D=%5C%7C%5Chat%7B%5Cmathbf%20v%7D%5C%7C%5E2">.</p>
+<p><strong>Step 3: remove the observation noise (Move 2).</strong> Insert <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(l)=%5Cmathbf%20C%5Cmathbf%20v(l)+%5Cmathbf%20N(l)"> on the left. Since <img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20N(l)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D=%5Cmathbf%200">, the left side becomes <img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5C,E%5B%5Cmathbf%20v(l)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D">.</p>
+<p><strong>Step 4: remove the input noise (Move 2).</strong> Insert <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l)=%5Cmathbf%20A%5Cmathbf%20v(l-1)+%5Cmathbf%20u(l)">. Since <img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20u(l)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D=%5Cmathbf%200">, and by Equation&nbsp;15, the left side becomes <img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A%5C,E%5B%5Cmathbf%20v(l-1)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D=(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A%5Cmathbf%20R">.</p>
+<p><strong>Step 5: cancel <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R"> (Move 4).</strong> Equating both sides gives <img src="https://latex.codecogs.com/png.latex?%5Cbig%5B%5Cmathbf%20M-(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A%5Cbig%5D%5Cmathbf%20R=%5Cmathbf%200">. With <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R"> invertible,</p>
+<p><span id="eq-M"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20M(l)=%5Cbig(%5Cmathbf%20I-%5Cmathbf%20G(l)%5Cmathbf%20C(l)%5Cbig)%5Cmathbf%20A(l).%0A%5Ctag%7B16%7D"></span></p>
+<div class="callout callout-style-default callout-note callout-titled" title="The invertibility of R is an assumption, and a harmless one">
+<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-5-contents" aria-controls="callout-5" aria-expanded="false" aria-label="Toggle callout">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>The invertibility of R is an assumption, and a harmless one
+</div>
+<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
+</div>
+<div id="callout-5" class="callout-5-contents callout-collapse collapse">
+<div class="callout-body-container callout-body">
+<p>Nothing in the model forces <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R"> to be invertible; it is assumed. To see what it means, split <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l-1)=%5Chat%7B%5Cmathbf%20v%7D_p+%5Cboldsymbol%5Cvarepsilon_p"> and use orthogonality:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20R=%5Cmathbf%20K_v(l-1)-%5Cmathbf%20K_%5Cvarepsilon(l-1%5Cmid%20l-1),%5Cqquad%20%5Cmathbf%20K_v(l-1)%5Cequiv%20E%5Cbig%5B%5Cmathbf%20v(l-1)%5Cmathbf%20v%5ET(l-1)%5Cbig%5D.%0A"></p>
+<p>So <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R%5Csucc0"> says that in every direction <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20a"> the data have reduced the uncertainty: <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20a%5ET%5Cmathbf%20K_%5Cvarepsilon%5Cmathbf%20a%3C%5Cmathbf%20a%5ET%5Cmathbf%20K_v%5Cmathbf%20a">.</p>
+<p>The assumption does fail:</p>
+<ul>
+<li>at <img src="https://latex.codecogs.com/png.latex?l=0">, where <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(-1%5Cmid-1)=%5Cmathbf%200"> and therefore <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R=%5Cmathbf%200">;</li>
+<li>whenever some state direction is invisible to the data, e.g.&nbsp;<img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v=%5Bv_1,v_2%5D%5ET"> with <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C=%5B1%5C%20%5C%200%5D"> and <img src="https://latex.codecogs.com/png.latex?v_2"> evolving independently of <img src="https://latex.codecogs.com/png.latex?v_1">, so that <img src="https://latex.codecogs.com/png.latex?%5Chat%20v_2%5Cequiv%200">.</li>
+</ul>
+<p>It is nevertheless harmless. With <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20D%5Cequiv%5Cmathbf%20M-(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A">, the equation <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20D%5Cmathbf%20R=%5Cmathbf%200"> implies <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20D%5Chat%7B%5Cmathbf%20v%7D_p=%5Cmathbf%200"> with probability one (Equation&nbsp;8). Every <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M"> that solves the equation produces the same <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M%5Chat%7B%5Cmathbf%20v%7D_p=(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p">. Invertibility buys the <em>uniqueness</em> of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M">, not a different estimate, and <img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A"> is always a valid choice.</p>
+</div>
+</div>
+</div>
+<div class="callout callout-style-default callout-tip callout-titled" title="Intuition: no surprise, no change">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Intuition: no surprise, no change
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Suppose the new observation equals exactly what the model expected, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(l)=%5Cmathbf%20C%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p">. Then nothing should change: <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)=%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p">. With a general <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M">, Equation&nbsp;12 gives <img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20M+%5Cmathbf%20G%5Cmathbf%20C%5Cmathbf%20A)%5Chat%7B%5Cmathbf%20v%7D_p">, which equals <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p"> for every <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D_p"> only if <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M=(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A">. The orthogonality principle selects exactly the <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M"> that leaves a correct prediction untouched.</p>
+</div>
+</div>
+</section>
+<section id="sec-innovations" class="level1" data-number="6">
+<h1 data-number="6"><span class="header-section-number">6</span> The filter equation, the predictor and the innovations</h1>
+<section id="the-filter-equation" class="level2" data-number="6.1">
+<h2 data-number="6.1" class="anchored" data-anchor-id="the-filter-equation"><span class="header-section-number">6.1</span> The filter equation</h2>
+<p>Substitute Equation&nbsp;16 into Equation&nbsp;12 and rearrange:</p>
+<ol type="1">
+<li>substitute: <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)=(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p+%5Cmathbf%20G%5Cmathbf%20X(l)">;</li>
+<li>distribute: <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)=%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p-%5Cmathbf%20G%5Cmathbf%20C%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p+%5Cmathbf%20G%5Cmathbf%20X(l)">;</li>
+<li>factor <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G"> <strong>on the left</strong>, because matrix products do not commute and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G"> is the leftmost factor in both terms:</li>
+</ol>
+<p><span id="eq-filter"><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)=%5Cmathbf%20A(l)%5Chat%7B%5Cmathbf%20v%7D(l-1%5Cmid%20l-1)+%5Cmathbf%20G(l)%5Cbig%5B%5Cmathbf%20X(l)-%5Cmathbf%20C(l)%5Cmathbf%20A(l)%5Chat%7B%5Cmathbf%20v%7D(l-1%5Cmid%20l-1)%5Cbig%5D.%0A%5Ctag%7B17%7D"></span></p>
+</section>
+<section id="sec-predictor" class="level2" data-number="6.2">
+<h2 data-number="6.2" class="anchored" data-anchor-id="sec-predictor"><span class="header-section-number">6.2</span> The one-step predictor</h2>
+<p>Look for <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)=%5Cmathbf%20L(l)%5Chat%7B%5Cmathbf%20v%7D_p"> and impose orthogonality against <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D_p">:</p>
+<ol type="1">
+<li><img src="https://latex.codecogs.com/png.latex?E%5Cbig%5B(%5Cmathbf%20v(l)-%5Cmathbf%20L%5Chat%7B%5Cmathbf%20v%7D_p)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D=%5Cmathbf%200"> gives <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20L%5Cmathbf%20R=E%5Cbig%5B%5Cmathbf%20v(l)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D"> (Move 4);</li>
+<li>by the state equation, <img src="https://latex.codecogs.com/png.latex?E%5Cbig%5B%5Cmathbf%20v(l)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D=E%5Cbig%5B(%5Cmathbf%20A%5Cmathbf%20v(l-1)+%5Cmathbf%20u(l))%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D">;</li>
+<li><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> is fresh (Move 2), so this equals <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%5C,E%5Cbig%5B%5Cmathbf%20v(l-1)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5Cbig%5D">;</li>
+<li>by Equation&nbsp;15 (Moves 1 and 3), this equals <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%5Cmathbf%20R">.</li>
+</ol>
+<p>So <img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20L-%5Cmathbf%20A)%5Cmathbf%20R=%5Cmathbf%200">, and</p>
+<p><span id="eq-onestep"><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)=%5Cmathbf%20A(l)%5C,%5Chat%7B%5Cmathbf%20v%7D(l-1%5Cmid%20l-1).%0A%5Ctag%7B18%7D"></span></p>
+<p>As a matrix, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20L=%5Cmathbf%20A"> is forced only when <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R"> is invertible, the same assumption as for <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M">. When <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R"> is singular, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20L%5Chat%7B%5Cmathbf%20v%7D_p=%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p"> with probability one (Equation&nbsp;8), so the prediction is the same.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="A shortcut that needs no assumption">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>A shortcut that needs no assumption
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Equation&nbsp;18 is Equation&nbsp;10 with <img src="https://latex.codecogs.com/png.latex?%5Cell_e=1"> and data up to <img src="https://latex.codecogs.com/png.latex?l-1">: estimate both sides of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l)=%5Cmathbf%20A%5Cmathbf%20v(l-1)+%5Cmathbf%20u(l)"> by linearity, with <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20u%7D(l%5Cmid%20l-1)=%5Cmathbf%200">. This computes the estimate directly instead of identifying a matrix, so no invertibility is needed.</p>
+</div>
+</div>
+</section>
+<section id="sec-innov-form" class="level2" data-number="6.3">
+<h2 data-number="6.3" class="anchored" data-anchor-id="sec-innov-form"><span class="header-section-number">6.3</span> The innovations form</h2>
+<p>Substituting Equation&nbsp;18 into Equation&nbsp;17 gives the form that is easiest to read:</p>
+<p><span id="eq-innov"><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)=%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)+%5Cmathbf%20G(l)%5C,%5Cmathbf%20e(l),%5Cqquad%0A%5Cmathbf%20e(l)%5Cequiv%5Cmathbf%20X(l)-%5Cmathbf%20C(l)%5C,%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1).%0A%5Ctag%7B19%7D"></span></p>
+<div id="tbl-innov" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-innov-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: Reading the innovations form
+</figcaption>
+<div aria-describedby="tbl-innov-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 30%">
+<col style="width: 19%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Term</th>
+<th style="text-align: left;">Name</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)=%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p"></td>
+<td style="text-align: left;">state prediction</td>
+<td style="text-align: left;">the previous estimate moved one step by the model; the fresh kick <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> is estimated as <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%200"></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)"></td>
+<td style="text-align: left;">observation prediction</td>
+<td style="text-align: left;">what the observation should look like; the fresh <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N(l)"> is estimated as <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%200"></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20e(l)"></td>
+<td style="text-align: left;">innovation</td>
+<td style="text-align: left;">what the observation shows that the past could not predict (<img src="https://latex.codecogs.com/png.latex?q%5Ctimes1">, observation space)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G(l)"></td>
+<td style="text-align: left;">Kalman gain</td>
+<td style="text-align: left;">maps the innovation into state space and sets how much to trust it (<img src="https://latex.codecogs.com/png.latex?p%5Ctimes%20q">)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>The innovation is genuinely new information. By Equation&nbsp;22 below, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20e(l)=%5Cmathbf%20C%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)+%5Cmathbf%20N(l)">; here <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)=%5Cmathbf%20A%5Cboldsymbol%5Cvarepsilon_p+%5Cmathbf%20u(l)"> is orthogonal to <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(0),%5Cdots,%5Cmathbf%20X(l-1)"> (Moves 3 and 2), and so is <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N(l)"> (Move 2).</p>
+<p>In the scalar case with <img src="https://latex.codecogs.com/png.latex?C=1">, Equation&nbsp;17 reads</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%20v(l%5Cmid%20l)=(1-G)%5Ccdot%20A%5Chat%20v_p+G%5Ccdot%20X(l),%0A"></p>
+<p>a <strong>weighted average of the prediction and the observation</strong>, with <img src="https://latex.codecogs.com/png.latex?0%3CG%3C1"> (Section&nbsp;9): <img src="https://latex.codecogs.com/png.latex?G%5Cto0"> trusts the model, and <img src="https://latex.codecogs.com/png.latex?G%5Cto1"> trusts the observation.</p>
+</section>
+</section>
+<section id="sec-errors" class="level1" data-number="7">
+<h1 data-number="7"><span class="header-section-number">7</span> How the errors propagate</h1>
+<p>Three equations feed every covariance computation that follows.</p>
+<p><strong>E1: the prediction error.</strong></p>
+<p><span id="eq-E1"><img src="https://latex.codecogs.com/png.latex?%0A%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)=%5Cmathbf%20A%5C,%5Cboldsymbol%5Cvarepsilon_p+%5Cmathbf%20u(l).%0A%5Ctag%7B20%7D"></span></p>
+<p>Proof: by Equation&nbsp;1 and Equation&nbsp;18, <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)=%5Cmathbf%20v(l)-%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)=%5Cmathbf%20A%5Cmathbf%20v(l-1)+%5Cmathbf%20u(l)-%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p=%5Cmathbf%20A%5Cbig(%5Cmathbf%20v(l-1)-%5Chat%7B%5Cmathbf%20v%7D_p%5Cbig)+%5Cmathbf%20u(l)">.</p>
+<p><strong>E2: the filtered error.</strong></p>
+<p><span id="eq-E2"><img src="https://latex.codecogs.com/png.latex?%0A%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)=(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5C,%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)-%5Cmathbf%20G%5Cmathbf%20N(l).%0A%5Ctag%7B21%7D"></span></p>
+<p>Proof: from Equation&nbsp;19, <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)=%5Cmathbf%20v(l)-%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)-%5Cmathbf%20G%5Cmathbf%20e(l)=%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)-%5Cmathbf%20G%5Cmathbf%20e(l)">. Inserting <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(l)=%5Cmathbf%20C%5Cmathbf%20v(l)+%5Cmathbf%20N(l)"> into the innovation gives</p>
+<p><span id="eq-innov-err"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20e(l)=%5Cmathbf%20C%5Cbig(%5Cmathbf%20v(l)-%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)%5Cbig)+%5Cmathbf%20N(l)=%5Cmathbf%20C%5C,%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)+%5Cmathbf%20N(l),%0A%5Ctag%7B22%7D"></span></p>
+<p>and collecting terms gives Equation&nbsp;21. With Equation&nbsp;20 it expands to <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)=(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cbig(%5Cmathbf%20A%5Cboldsymbol%5Cvarepsilon_p+%5Cmathbf%20u(l)%5Cbig)-%5Cmathbf%20G%5Cmathbf%20N(l)">.</p>
+<p><strong>E3: the observation in terms of errors.</strong></p>
+<p><span id="eq-E3"><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Cmathbf%20X(l)&amp;=%5Cmathbf%20C%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)+%5Cmathbf%20C%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)+%5Cmathbf%20N(l)%5C%5C%0A&amp;=%5Cmathbf%20C%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p+%5Cmathbf%20C%5Cmathbf%20A%5Cboldsymbol%5Cvarepsilon_p+%5Cmathbf%20C%5Cmathbf%20u(l)+%5Cmathbf%20N(l).%0A%5Cend%7Baligned%7D%0A%5Ctag%7B23%7D"></span></p>
+<p>Proof: split <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l)=%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)+%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)"> in Equation&nbsp;2; the second form follows from Equation&nbsp;18 and Equation&nbsp;20. In words: observation = predicted observation + innovation.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="The life cycle of the error">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>The life cycle of the error
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cboldsymbol%5Cvarepsilon_p%5C%20%5Cxrightarrow%5B%5Ctext%7Bprediction%7D%5D%7B%5C%20%5Ctimes%5Cmathbf%20A,%5C%20+%5C,%5Cmathbf%20u(l)%5C%20%7D%5C%20%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)%5C%20%5Cxrightarrow%5B%5Ctext%7Bupdate%7D%5D%7B%5C%20%5Ctimes(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C),%5C%20-%5C,%5Cmathbf%20G%5Cmathbf%20N(l)%5C%20%7D%5C%20%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)%0A"></p>
+<p>Prediction inflates the error with a fresh kick; the update shrinks it by <img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)"> at the price of a little observation noise.</p>
+</div>
+</div>
+<p><strong>All errors have zero mean.</strong> <img src="https://latex.codecogs.com/png.latex?E%5B%5Cboldsymbol%5Cvarepsilon(-1%5Cmid-1)%5D=E%5B%5Cmathbf%20v(-1)%5D=%5Cmathbf%200"> (Section&nbsp;11.1), and Equation&nbsp;20 and Equation&nbsp;21 map zero-mean errors to zero-mean errors because <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N"> have zero mean. Hence every <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon"> is a covariance matrix.</p>
+</section>
+<section id="sec-cov-pred" class="level1" data-number="8">
+<h1 data-number="8"><span class="header-section-number">8</span> Covariance prediction</h1>
+<p><span id="eq-cov-pred"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)=%5Cmathbf%20A%5C,%5Cmathbf%20K_%5Cvarepsilon(l-1%5Cmid%20l-1)%5C,%5Cmathbf%20A%5ET+%5Cmathbf%20K_u%20.%0A%5Ctag%7B24%7D"></span></p>
+<p>Proof, with <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u%5Cequiv%5Cmathbf%20u(l)">:</p>
+<ol type="1">
+<li>definition: <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)=E%5Cbig%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)%5Cboldsymbol%5Cvarepsilon%5ET(l%5Cmid%20l-1)%5Cbig%5D">;</li>
+<li>insert Equation&nbsp;20: <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)=E%5Cbig%5B(%5Cmathbf%20A%5Cboldsymbol%5Cvarepsilon_p+%5Cmathbf%20u)(%5Cmathbf%20A%5Cboldsymbol%5Cvarepsilon_p+%5Cmathbf%20u)%5ET%5Cbig%5D">;</li>
+<li>transpose term by term: <img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20A%5Cboldsymbol%5Cvarepsilon_p+%5Cmathbf%20u)%5ET=%5Cboldsymbol%5Cvarepsilon_p%5ET%5Cmathbf%20A%5ET+%5Cmathbf%20u%5ET">;</li>
+<li>expand and pull out <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A"> (Move 4): <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%5C,E%5B%5Cboldsymbol%5Cvarepsilon_p%5Cboldsymbol%5Cvarepsilon_p%5ET%5D%5Cmathbf%20A%5ET+%5Cmathbf%20A%5C,E%5B%5Cboldsymbol%5Cvarepsilon_p%5Cmathbf%20u%5ET%5D+E%5B%5Cmathbf%20u%5Cboldsymbol%5Cvarepsilon_p%5ET%5D%5Cmathbf%20A%5ET+E%5B%5Cmathbf%20u%5Cmathbf%20u%5ET%5D">;</li>
+<li>the first term is <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%5Cmathbf%20K_%5Cvarepsilon(l-1%5Cmid%20l-1)%5Cmathbf%20A%5ET">; both cross terms vanish because <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon_p"> is built from the past pool and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> is fresh (Move 2); the last term is <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_u"> by Equation&nbsp;3 with <img src="https://latex.codecogs.com/png.latex?k=l">.</li>
+</ol>
+<p>The vanishing cross term is not an extra assumption: it follows from whiteness and the uncorrelated initial state.</p>
+<p><strong>Intuition.</strong> A linear map transforms a covariance as <img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7BCov%7D(%5Cmathbf%20A%5Cboldsymbol%5Cvarepsilon)=%5Cmathbf%20A%5Coperatorname%7BCov%7D(%5Cboldsymbol%5Cvarepsilon)%5Cmathbf%20A%5ET">. <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A"> appears on both sides because the outer product <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon%5Cboldsymbol%5Cvarepsilon%5ET"> contains the vector twice; in the scalar case, <img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7BVar%7D(a%5Cvarepsilon)=a%5E2%5Coperatorname%7BVar%7D(%5Cvarepsilon)">. Uncorrelated uncertainties add: the old uncertainty carried forward by the model, plus the uncertainty of the new kick. In the first example, <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l-1)=%5Ctfrac14%5Csigma%5E2_%5Cvarepsilon(l-1%5Cmid%20l-1)+1">.</p>
+</section>
+<section id="sec-gain" class="level1" data-number="9">
+<h1 data-number="9"><span class="header-section-number">9</span> The Kalman gain</h1>
+<p>Script: <strong>orthogonality against the newest observation → insert E2 and E3 → only the <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon%5Cboldsymbol%5Cvarepsilon"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N%5Cmathbf%20N"> products survive → solve a linear equation.</strong></p>
+<p><strong>Step 1: set up.</strong> Insert Equation&nbsp;21 and the first form of Equation&nbsp;23 into Equation&nbsp;14:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AE%5CBig%5B%5Cbig((%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)-%5Cmathbf%20G%5Cmathbf%20N(l)%5Cbig)%5Cbig(%5Cmathbf%20C%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)+%5Cmathbf%20C%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)+%5Cmathbf%20N(l)%5Cbig)%5ET%5CBig%5D=%5Cmathbf%200%20.%0A"></p>
+<p><strong>Step 2: sort the six products</strong> (Table&nbsp;4), writing <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon%5Cequiv%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)">, <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D%5Cequiv%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N%5Cequiv%5Cmathbf%20N(l)"> for brevity. Four vanish; two survive.</p>
+<div id="tbl-gain" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-gain-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;4: The six products in the gain condition
+</figcaption>
+<div aria-describedby="tbl-gain-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 36%">
+<col style="width: 38%">
+<col style="width: 24%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Product</th>
+<th style="text-align: left;">Value</th>
+<th style="text-align: left;">Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5C,E%5B%5Cboldsymbol%5Cvarepsilon%5Cboldsymbol%5Cvarepsilon%5ET%5D%5C,%5Cmathbf%20C%5ET"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5Cmathbf%20C%5ET"></td>
+<td style="text-align: left;">survives</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5C,E%5B%5Cboldsymbol%5Cvarepsilon%5Chat%7B%5Cmathbf%20v%7D%5ET%5D%5C,%5Cmathbf%20C%5ET"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%200"></td>
+<td style="text-align: left;">Moves 2 and 3 (Table&nbsp;2)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5C,E%5B%5Cboldsymbol%5Cvarepsilon%5Cmathbf%20N%5ET%5D"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%200"></td>
+<td style="text-align: left;">Move 2</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?-%5Cmathbf%20G%5C,E%5B%5Cmathbf%20N%5Cboldsymbol%5Cvarepsilon%5ET%5D%5C,%5Cmathbf%20C%5ET"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%200"></td>
+<td style="text-align: left;">Move 2</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?-%5Cmathbf%20G%5C,E%5B%5Cmathbf%20N%5Chat%7B%5Cmathbf%20v%7D%5ET%5D%5C,%5Cmathbf%20C%5ET"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%200"></td>
+<td style="text-align: left;">Move 2</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?-%5Cmathbf%20G%5C,E%5B%5Cmathbf%20N%5Cmathbf%20N%5ET%5D"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?-%5Cmathbf%20G%5Cmathbf%20K_N"></td>
+<td style="text-align: left;">survives</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><strong>Step 3: collect the survivors.</strong></p>
+<p><span id="eq-gain-cond"><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A&amp;(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5C,%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5C,%5Cmathbf%20C%5ET-%5Cmathbf%20G%5Cmathbf%20K_N=%5Cmathbf%200%5C%5C%0A%5CLongleftrightarrow%5Cquad&amp;%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5C,%5Cmathbf%20C%5ET=%5Cmathbf%20G%5Cbig(%5Cmathbf%20C%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5Cmathbf%20C%5ET+%5Cmathbf%20K_N%5Cbig).%0A%5Cend%7Baligned%7D%0A%5Ctag%7B25%7D"></span></p>
+<p><strong>Step 4: solve.</strong> The condition is linear in <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G">. The bracket is the innovation covariance <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_e(l)%5Cequiv%20E%5B%5Cmathbf%20e(l)%5Cmathbf%20e%5ET(l)%5D=%5Cmathbf%20C%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5Cmathbf%20C%5ET+%5Cmathbf%20K_N">, which is positive definite because <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_N%5Csucc0">. Hence</p>
+<p><span id="eq-gain"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20G(l)=%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5C,%5Cmathbf%20C%5ET(l)%5Cbig%5B%5Cmathbf%20C(l)%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5Cmathbf%20C%5ET(l)+%5Cmathbf%20K_N(l)%5Cbig%5D%5E%7B-1%7D.%0A%5Ctag%7B26%7D"></span></p>
+<div class="callout callout-style-default callout-tip callout-titled" title="Intuition: the gain is a regression coefficient">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Intuition: the gain is a regression coefficient
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>From Equation&nbsp;22 and Move 2,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)%5C,%5Cmathbf%20e%5ET(l)%5Cbig%5D=%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5Cmathbf%20C%5ET,%5Cqquad%20E%5Cbig%5B%5Cmathbf%20e(l)%5Cmathbf%20e%5ET(l)%5Cbig%5D=%5Cmathbf%20K_e(l),%0A"></p>
+<p>so</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20G=E%5Cbig%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)%5C,%5Cmathbf%20e%5ET(l)%5Cbig%5D%5CBig(E%5Cbig%5B%5Cmathbf%20e(l)%5Cmathbf%20e%5ET(l)%5Cbig%5D%5CBig)%5E%7B-1%7D.%0A"></p>
+<p>This is the matrix version of <img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7BCov%7D(Y,X)/%5Coperatorname%7BVar%7D(X)">: the covariance between what we want to correct (the prediction error) and what we see (the innovation), divided by the variance of what we see. The correction <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G%5Cmathbf%20e(l)"> is exactly the LMMSE estimate of the prediction error from the innovation. In the scalar case with <img src="https://latex.codecogs.com/png.latex?C=1"> and <img src="https://latex.codecogs.com/png.latex?P%5Cequiv%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l-1)">, <img src="https://latex.codecogs.com/png.latex?G=P/(P+K_N)%5Cin(0,1)">: an uncertain model with clean data (<img src="https://latex.codecogs.com/png.latex?P%5Cgg%20K_N">) gives <img src="https://latex.codecogs.com/png.latex?G%5Cto1">, and a confident model with noisy data (<img src="https://latex.codecogs.com/png.latex?P%5Cll%20K_N">) gives <img src="https://latex.codecogs.com/png.latex?G%5Cto0">.</p>
+</div>
+</div>
+</section>
+<section id="sec-cov-update" class="level1" data-number="10">
+<h1 data-number="10"><span class="header-section-number">10</span> The covariance update</h1>
+<section id="the-joseph-form-valid-for-any-gain" class="level2" data-number="10.1">
+<h2 data-number="10.1" class="anchored" data-anchor-id="the-joseph-form-valid-for-any-gain"><span class="header-section-number">10.1</span> The Joseph form: valid for any gain</h2>
+<p>Equation&nbsp;21 writes the filtered error as two parts that are uncorrelated by Move 2, since <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N(l)"> is fresh with respect to <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)">. Their covariances add:</p>
+<p><span id="eq-joseph"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)=(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5C,%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5C,(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5ET+%5Cmathbf%20G%5Cmathbf%20K_N%5Cmathbf%20G%5ET%20.%0A%5Ctag%7B27%7D"></span></p>
+<p>No property of the optimal gain was used, so Equation&nbsp;27 gives the error covariance of the update for any <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G">.</p>
+</section>
+<section id="simplifying-with-the-optimal-gain" class="level2" data-number="10.2">
+<h2 data-number="10.2" class="anchored" data-anchor-id="simplifying-with-the-optimal-gain"><span class="header-section-number">10.2</span> Simplifying with the optimal gain</h2>
+<p>Write <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K%5Cequiv%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)">.</p>
+<ol type="1">
+<li><strong>Expand</strong> the first term: <img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20K(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5ET=%5Cmathbf%20K-%5Cmathbf%20G%5Cmathbf%20C%5Cmathbf%20K-%5Cmathbf%20K%5Cmathbf%20C%5ET%5Cmathbf%20G%5ET+%5Cmathbf%20G%5Cmathbf%20C%5Cmathbf%20K%5Cmathbf%20C%5ET%5Cmathbf%20G%5ET">.</li>
+<li><strong>Group</strong> with <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G%5Cmathbf%20K_N%5Cmathbf%20G%5ET">: <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)=%5Cmathbf%20K-%5Cmathbf%20G%5Cmathbf%20C%5Cmathbf%20K-%5Cmathbf%20K%5Cmathbf%20C%5ET%5Cmathbf%20G%5ET+%5Cmathbf%20G%5Cmathbf%20K_e%5Cmathbf%20G%5ET">.</li>
+<li><strong>Use the gain condition</strong> Equation&nbsp;25, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G%5Cmathbf%20K_e=%5Cmathbf%20K%5Cmathbf%20C%5ET">, so that <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G%5Cmathbf%20K_e%5Cmathbf%20G%5ET=%5Cmathbf%20K%5Cmathbf%20C%5ET%5Cmathbf%20G%5ET">.</li>
+<li><strong>Cancel</strong> the two mixed terms:</li>
+</ol>
+<p><span id="eq-cov-update"><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)=%5Cbig%5B%5Cmathbf%20I-%5Cmathbf%20G(l)%5Cmathbf%20C(l)%5Cbig%5D%5C,%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1).%0A%5Ctag%7B28%7D"></span></p>
+<p>The short form used the gain condition, so it holds only for the optimal gain. For any other gain, use Equation&nbsp;27.</p>
+<div class="callout callout-style-default callout-note callout-titled" title="Why the Kalman gain is optimal: completing the square">
+<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-10-contents" aria-controls="callout-10" aria-expanded="false" aria-label="Toggle callout">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Why the Kalman gain is optimal: completing the square
+</div>
+<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
+</div>
+<div id="callout-10" class="callout-10-contents callout-collapse collapse">
+<div class="callout-body-container callout-body">
+<p>Take any gain <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G=%5Cmathbf%20G%5E%5Cstar+%5Cboldsymbol%5CDelta">, where <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G%5E%5Cstar"> is Equation&nbsp;26, and insert it into the grouped form of step 2. Using <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G%5E%5Cstar%5Cmathbf%20K_e=%5Cmathbf%20K%5Cmathbf%20C%5ET"> and its transpose <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_e%5Cmathbf%20G%5E%7B%5Cstar%20T%7D=%5Cmathbf%20C%5Cmathbf%20K">, all terms linear in <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5CDelta"> cancel, and</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)%5Cbig%7C_%7B%5Cmathbf%20G%7D=%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)%5Cbig%7C_%7B%5Cmathbf%20G%5E%5Cstar%7D+%5Cboldsymbol%5CDelta%5C,%5Cmathbf%20K_e%5C,%5Cboldsymbol%5CDelta%5ET%5C%20%5Csucceq%5C%20%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)%5Cbig%7C_%7B%5Cmathbf%20G%5E%5Cstar%7D.%0A"></p>
+<p>Every deviation from the Kalman gain adds the positive semidefinite term <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5CDelta%5Cmathbf%20K_e%5Cboldsymbol%5CDelta%5ET">. So <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G%5E%5Cstar"> minimizes the error covariance in every direction at once, and in particular its trace <img src="https://latex.codecogs.com/png.latex?E%5C%7C%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)%5C%7C%5E2">.</p>
+</div>
+</div>
+</div>
+<p><strong>Intuition.</strong> For the optimal gain, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G%5Cmathbf%20C%5Cmathbf%20K=%5Cmathbf%20G%5Cmathbf%20K_e%5Cmathbf%20G%5ET">, so Equation&nbsp;28 can also be read as</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)=%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)-%5Cmathbf%20G%5Cmathbf%20K_e%5Cmathbf%20G%5ET%20:%0A"></p>
+<p>updated uncertainty = predicted uncertainty − the part the innovation explained. In the scalar case with <img src="https://latex.codecogs.com/png.latex?C=1">,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l)=(1-G)P=%5Cfrac%7BP%5C,K_N%7D%7BP+K_N%7D%0A%5Cquad%5CLongleftrightarrow%5Cquad%0A%5Cfrac%7B1%7D%7B%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l)%7D=%5Cfrac1P+%5Cfrac1%7BK_N%7D:%0A"></p>
+<p>precisions (inverse variances) add, because the update merges two uncorrelated sources of information about <img src="https://latex.codecogs.com/png.latex?v(l)">: the prediction and the observation.</p>
+</section>
+</section>
+<section id="sec-summary" class="level1" data-number="11">
+<h1 data-number="11"><span class="header-section-number">11</span> The complete recursion</h1>
+<section id="sec-init" class="level2" data-number="11.1">
+<h2 data-number="11.1" class="anchored" data-anchor-id="sec-init"><span class="header-section-number">11.1</span> Initial conditions</h2>
+<p>Observations start at <img src="https://latex.codecogs.com/png.latex?l=0">, so the recursion needs <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(-1%5Cmid-1)"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon(-1%5Cmid-1)">. With no data, the LMMSE estimate of a random vector is its mean, and the error is the vector itself minus that mean:</p>
+<p><span id="eq-init"><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Chat%7B%5Cmathbf%20v%7D(-1%5Cmid-1)&amp;=E%5B%5Cmathbf%20v(-1)%5D=%5Cmathbf%200,%5Cqquad%0A%5Cboldsymbol%5Cvarepsilon(-1%5Cmid-1)=%5Cmathbf%20v(-1),%5C%5C%0A%5Cmathbf%20K_%5Cvarepsilon(-1%5Cmid-1)&amp;=E%5Cbig%5B%5Cmathbf%20v(-1)%5Cmathbf%20v%5ET(-1)%5Cbig%5D.%0A%5Cend%7Baligned%7D%0A%5Ctag%7B29%7D"></span></p>
+<p>Before any observation, the uncertainty is the prior covariance of the state.</p>
+</section>
+<section id="the-algorithm" class="level2" data-number="11.2">
+<h2 data-number="11.2" class="anchored" data-anchor-id="the-algorithm"><span class="header-section-number">11.2</span> The algorithm</h2>
+<div class="callout callout-style-default callout-important callout-titled" title="Kalman filter">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Important</span>Kalman filter
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p><strong>Initialize</strong> with Equation&nbsp;29. Then, for <img src="https://latex.codecogs.com/png.latex?l=0,1,2,%5Cdots">:</p>
+<p><strong>1. Predict (time update)</strong></p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)&amp;=%5Cmathbf%20A(l)%5Chat%7B%5Cmathbf%20v%7D(l-1%5Cmid%20l-1)%5C%5C%0A%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)&amp;=%5Cmathbf%20A(l)%5Cmathbf%20K_%5Cvarepsilon(l-1%5Cmid%20l-1)%5Cmathbf%20A%5ET(l)+%5Cmathbf%20K_u(l)%0A%5Cend%7Baligned%7D%0A"></p>
+<p><strong>2. Gain</strong></p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20G(l)=%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5Cmathbf%20C%5ET(l)%5Cbig%5B%5Cmathbf%20C(l)%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5Cmathbf%20C%5ET(l)+%5Cmathbf%20K_N(l)%5Cbig%5D%5E%7B-1%7D%0A"></p>
+<p><strong>3. Update (measurement update)</strong></p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)&amp;=%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)+%5Cmathbf%20G(l)%5Cbig%5B%5Cmathbf%20X(l)-%5Cmathbf%20C(l)%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l-1)%5Cbig%5D%5C%5C%0A%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)&amp;=%5Cbig%5B%5Cmathbf%20I-%5Cmathbf%20G(l)%5Cmathbf%20C(l)%5Cbig%5D%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%0A%5Cend%7Baligned%7D%0A"></p>
+<p><strong>4. Output</strong> <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20S%7D(l)=%5Cmathbf%20C(l)%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)">.</p>
+</div>
+</div>
+<p>The time update pushes the estimate and its covariance through the dynamics; the measurement update blends in the innovation. The covariance and gain recursions never touch the data.</p>
+</section>
+<section id="sec-loop" class="level2" data-number="11.3">
+<h2 data-number="11.3" class="anchored" data-anchor-id="sec-loop"><span class="header-section-number">11.3</span> Closing the loop: the recursion is the LMMSE estimate</h2>
+<p>The derivation imposed orthogonality only against <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D_p"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(l)">, and it used Move 3 at time <img src="https://latex.codecogs.com/png.latex?l-1">. Induction shows that nothing was lost.</p>
+<p><strong>Base.</strong> <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(-1%5Cmid-1)=%5Cmathbf%200"> is the LMMSE estimate when there are no data.</p>
+<p><strong>Step.</strong> Suppose <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l-1%5Cmid%20l-1)"> is the LMMSE estimate from <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(0),%5Cdots,%5Cmathbf%20X(l-1)">. By the expanded form of Equation&nbsp;21, for every <img src="https://latex.codecogs.com/png.latex?k%5Cle%20l-1">,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0AE%5Cbig%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)%5Cmathbf%20X%5ET(k)%5Cbig%5D%0A&amp;=(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cbig(%5Cmathbf%20A%5C,E%5B%5Cboldsymbol%5Cvarepsilon_p%5Cmathbf%20X%5ET(k)%5D+E%5B%5Cmathbf%20u(l)%5Cmathbf%20X%5ET(k)%5D%5Cbig)-%5Cmathbf%20G%5C,E%5B%5Cmathbf%20N(l)%5Cmathbf%20X%5ET(k)%5D%5C%5C%0A&amp;=%5Cmathbf%200%0A%5Cend%7Baligned%7D%0A"></p>
+<p>by Move 3 at time <img src="https://latex.codecogs.com/png.latex?l-1"> and Move 2; and <img src="https://latex.codecogs.com/png.latex?E%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l)%5Cmathbf%20X%5ET(l)%5D=%5Cmathbf%200"> by the choice of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G">. The error is orthogonal to all of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(0),%5Cdots,%5Cmathbf%20X(l)">, so <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)"> is the LMMSE estimate from all the data.</p>
+<p>A single vector, <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l-1%5Cmid%20l-1)">, carries everything the past observations can say about the future; the recursive structure costs nothing.</p>
+</section>
+<section id="sec-gain-closed" class="level2" data-number="11.4">
+<h2 data-number="11.4" class="anchored" data-anchor-id="sec-gain-closed"><span class="header-section-number">11.4</span> Is the gain available in closed form?</h2>
+<ul>
+<li><strong>For one step, yes.</strong> Equation&nbsp;25 is linear in <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G">, so Equation&nbsp;26 is explicit once <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)"> is known.</li>
+<li><strong>Over time, in general no.</strong> Combining the predict, gain and update steps gives a single recursion for <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20P(l)%5Cequiv%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)">, the <strong>Riccati recursion</strong>:</li>
+</ul>
+<p><span id="eq-riccati"><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Cmathbf%20P(l+1)&amp;=%5Cmathbf%20A(l+1)%5C,%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)%5C,%5Cmathbf%20A%5ET(l+1)+%5Cmathbf%20K_u(l+1),%5C%5C%0A%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)&amp;=%5Cmathbf%20P(l)-%5Cmathbf%20P(l)%5Cmathbf%20C%5ET(l)%5Cbig%5B%5Cmathbf%20C(l)%5Cmathbf%20P(l)%5Cmathbf%20C%5ET(l)+%5Cmathbf%20K_N(l)%5Cbig%5D%5E%7B-1%7D%5Cmathbf%20C(l)%5Cmathbf%20P(l).%0A%5Cend%7Baligned%7D%0A%5Ctag%7B30%7D"></span></p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20P"> appears inside an inverse, so the recursion is nonlinear and is normally iterated step by step. The scalar time-invariant case is an exception with an explicit formula (Section&nbsp;12.1).</p>
+<ul>
+<li><strong>In practice this does not matter.</strong> No data enter Equation&nbsp;30, so the gains and covariances can be computed in advance.</li>
+</ul>
+</section>
+<section id="sec-optimality" class="level2" data-number="11.5">
+<h2 data-number="11.5" class="anchored" data-anchor-id="sec-optimality"><span class="header-section-number">11.5</span> What “optimal” means</h2>
+<p>Only means and covariances were used. The Kalman filter is therefore the best <strong>linear</strong> estimator for any distributions with these second-order statistics. If the initial state and the noises are jointly Gaussian, the LMMSE estimate coincides with the conditional mean, and the filter is the best estimator of <strong>any</strong> form (MMSE).</p>
+</section>
+</section>
+<section id="sec-example-scalar" class="level1" data-number="12">
+<h1 data-number="12"><span class="header-section-number">12</span> Example: a first-order scalar model</h1>
+<p>Consider</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0Av(l)=%5Ctfrac12%5C,v(l-1)+w(l),%5Cquad%20K_w=1,%5Cqquad%20X(l)=v(l)+N(l),%5Cquad%20K_N=%5Ctfrac87,%0A"></p>
+<p>so <img src="https://latex.codecogs.com/png.latex?A=%5Ctfrac12">, <img src="https://latex.codecogs.com/png.latex?C=1">, and <img src="https://latex.codecogs.com/png.latex?w"> plays the role of the input noise. Since <img src="https://latex.codecogs.com/png.latex?C=1">, the signal estimate is <img src="https://latex.codecogs.com/png.latex?%5Chat%20S(l)=%5Chat%20v(l%5Cmid%20l)">, and Equation&nbsp;17 becomes</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%20S(l)=%5Ctfrac12%5Chat%20S(l-1)+G(l)%5CBig%5BX(l)-%5Ctfrac12%5Chat%20S(l-1)%5CBig%5D.%0A"></p>
+<p>All covariance matrices are scalars:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l-1)&amp;=%5Ctfrac14%5C,%5Csigma%5E2_%5Cvarepsilon(l-1%5Cmid%20l-1)+1,%5C%5C%0AG(l)&amp;=%5Cfrac%7B%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l-1)%7D%7B%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l-1)+%5Cfrac87%7D,%5C%5C%0A%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l)&amp;=%5Cbig(1-G(l)%5Cbig)%5C,%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l-1).%0A%5Cend%7Baligned%7D%0A"></p>
+<p>The recursion starts from the prior variance of the signal. In steady state <img src="https://latex.codecogs.com/png.latex?%5Csigma_v%5E2=%5Ctfrac14%5Csigma_v%5E2+1">, so <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2_%5Cvarepsilon(-1%5Cmid-1)=%5Csigma_v%5E2=%5Ctfrac43">.</p>
+<div id="tbl-scalar" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-scalar-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;5: Gain and error variances of the first-order example
+</figcaption>
+<div aria-describedby="tbl-scalar-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?l"></th>
+<th style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l-1)"></th>
+<th style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?G(l)"></th>
+<th style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l)"></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?0"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?1.3333%5C%20(=4/3)"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?0.5385%5C%20(=7/13)"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?0.6154%5C%20(=8/13)"></td>
+</tr>
+<tr class="even">
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?1"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?1.1538%5C%20(=15/13)"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?0.5024%5C%20(=105/209)"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?0.5742%5C%20(=120/209)"></td>
+</tr>
+<tr class="odd">
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?2"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?1.1435"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?0.5001"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?0.5716"></td>
+</tr>
+<tr class="even">
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?3"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?1.1429"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?0.5000"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?0.5714"></td>
+</tr>
+<tr class="odd">
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?%5Cinfty"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?8/7"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?1/2"></td>
+<td style="text-align: center;"><img src="https://latex.codecogs.com/png.latex?4/7"></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>The gain settles within a few steps (Figure&nbsp;3).</p>
+<div id="cell-fig-scalar" class="cell" data-execution_count="3">
+<div class="cell-output cell-output-display">
+<div id="fig-scalar" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-scalar-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://dreamian.github.io/study/communication/random-signal-theory/13-linear-waveform-estimation-kalman_files/figure-html/fig-scalar-output-1.png" width="781" height="297" class="figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-scalar-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3: First-order example. Left: the gain from the recursion (circles) and from the closed form (line), converging to 1/2. Right: the prediction and filtered error variances, converging to 8/7 and 4/7.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<section id="sec-closed-form" class="level2" data-number="12.1">
+<h2 data-number="12.1" class="anchored" data-anchor-id="sec-closed-form"><span class="header-section-number">12.1</span> A closed-form gain</h2>
+<p>Write <img src="https://latex.codecogs.com/png.latex?p_l%5Cequiv%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l-1)">.</p>
+<p><strong>Step 1: one recursion.</strong> Since <img src="https://latex.codecogs.com/png.latex?1-G=%5Cfrac%7BK_N%7D%7Bp+K_N%7D">, the filtered variance is <img src="https://latex.codecogs.com/png.latex?%5Cfrac%7Bp_lK_N%7D%7Bp_l+K_N%7D">. Inserting it into the prediction step,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0Ap_%7Bl+1%7D=%5Cfrac14%5Ccdot%5Cfrac%7B%5Cfrac87%5C,p_l%7D%7Bp_l+%5Cfrac87%7D+1=%5Cfrac%7B9p_l+8%7D%7B7p_l+8%7D.%0A"></p>
+<p><strong>Step 2: fixed points.</strong> A map of this linear-fractional (Möbius) form becomes a plain multiplication in coordinates built from its fixed points: <img src="https://latex.codecogs.com/png.latex?p=%5Cfrac%7B9p+8%7D%7B7p+8%7D%5CLeftrightarrow%207p%5E2-p-8=0%5CLeftrightarrow%20p%5Cin%5C%7B%5Ctfrac87,%5C,-1%5C%7D">.</p>
+<p><strong>Step 3: change of variable.</strong> Let <img src="https://latex.codecogs.com/png.latex?w_l%5Cequiv%5Cfrac%7Bp_l-8/7%7D%7Bp_l+1%7D">. From step 1,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0Ap_%7Bl+1%7D-%5Ctfrac87=%5Cfrac%7Bp_l-%5Cfrac87%7D%7B7p_l+8%7D,%5Cqquad%20p_%7Bl+1%7D+1=%5Cfrac%7B16%5C,(p_l+1)%7D%7B7p_l+8%7D,%0A"></p>
+<p>and dividing the two gives <img src="https://latex.codecogs.com/png.latex?w_%7Bl+1%7D=%5Ctfrac1%7B16%7Dw_l">. With <img src="https://latex.codecogs.com/png.latex?p_0=%5Ctfrac14%5Ccdot%5Ctfrac43+1=%5Ctfrac43">, <img src="https://latex.codecogs.com/png.latex?w_0=%5Cfrac%7B4/3-8/7%7D%7B4/3+1%7D=%5Cfrac4%7B49%7D">, so <img src="https://latex.codecogs.com/png.latex?w_l=%5Cfrac4%7B49%7D%5C,16%5E%7B-l%7D">.</p>
+<p><strong>Step 4: back-substitute.</strong> <img src="https://latex.codecogs.com/png.latex?p_l=%5Cfrac%7B8/7+w_l%7D%7B1-w_l%7D">, and <img src="https://latex.codecogs.com/png.latex?G(l)=%5Cfrac%7Bp_l%7D%7Bp_l+8/7%7D"> simplifies to</p>
+<p><span id="eq-closed-gain"><img src="https://latex.codecogs.com/png.latex?%0AG(l)=%5Cfrac%7B98%5Ccdot16%5El+7%7D%7B196%5Ccdot16%5El-1%7D,%5Cqquad%20%5Csigma%5E2_%5Cvarepsilon(l%5Cmid%20l)=K_N%5C,G(l)=%5Ctfrac87%5C,G(l).%0A%5Ctag%7B31%7D"></span></p>
+<p>Check: <img src="https://latex.codecogs.com/png.latex?G(0)=%5Ctfrac%7B105%7D%7B195%7D=%5Ctfrac7%7B13%7D"> and <img src="https://latex.codecogs.com/png.latex?G(1)=%5Ctfrac%7B1575%7D%7B3135%7D=%5Ctfrac%7B105%7D%7B209%7D">, as in Table&nbsp;5, and <img src="https://latex.codecogs.com/png.latex?G(l)%5Cto%5Ctfrac12">.</p>
+<p>The ratio <img src="https://latex.codecogs.com/png.latex?%5Ctfrac1%7B16%7D"> is not an accident. It is the slope of the map at its stable fixed point, <img src="https://latex.codecogs.com/png.latex?%5Cfrac%7B16%7D%7B(7p+8)%5E2%7D%5Cbig%7C_%7Bp=8/7%7D=%5Cfrac1%7B16%7D">. For any scalar model with <img src="https://latex.codecogs.com/png.latex?C=1"> this slope equals <img src="https://latex.codecogs.com/png.latex?%5Cbig(a(1-G_%5Cinfty)%5Cbig)%5E2">, here <img src="https://latex.codecogs.com/png.latex?%5Cbig(%5Ctfrac12%5Ccdot%5Ctfrac12%5Cbig)%5E2">: the square of the pole of the steady-state filter below. This is why Table&nbsp;5 has converged by <img src="https://latex.codecogs.com/png.latex?l=3">.</p>
+</section>
+<section id="steady-state" class="level2" data-number="12.2">
+<h2 data-number="12.2" class="anchored" data-anchor-id="steady-state"><span class="header-section-number">12.2</span> Steady state</h2>
+<p>With <img src="https://latex.codecogs.com/png.latex?G=%5Ctfrac12"> the filter is time-invariant:</p>
+<p><span id="eq-steady"><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%20S(l)=%5Ctfrac12%5Chat%20S(l-1)+%5Ctfrac12%5CBig%5BX(l)-%5Ctfrac12%5Chat%20S(l-1)%5CBig%5D=%5Ctfrac14%5Chat%20S(l-1)+%5Ctfrac12X(l),%0A%5Ctag%7B32%7D"></span></p>
+<p>a first-order recursive filter with pole <img src="https://latex.codecogs.com/png.latex?%5Ctfrac14">. The steady-state variances also illustrate the precision rule of Section&nbsp;10: <img src="https://latex.codecogs.com/png.latex?%5Cfrac1%7B4/7%7D=%5Cfrac74=%5Cfrac1%7B8/7%7D+%5Cfrac1%7B8/7%7D">. The prediction and the observation are equally reliable (both have variance <img src="https://latex.codecogs.com/png.latex?%5Ctfrac87">), which is exactly why the gain is <img src="https://latex.codecogs.com/png.latex?%5Ctfrac12">.</p>
+</section>
+</section>
+<section id="sec-example-tv" class="level1" data-number="13">
+<h1 data-number="13"><span class="header-section-number">13</span> Example: a time-varying two-dimensional model</h1>
+<p>Nothing in the algorithm requires constant matrices. Here the system switches between two modes at every step, mode 1 at even <img src="https://latex.codecogs.com/png.latex?l"> and mode 2 at odd <img src="https://latex.codecogs.com/png.latex?l">:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbf%20A_1=%5Cbegin%7Bbmatrix%7D1.1&amp;0.1%5C%5C0&amp;0.9%5Cend%7Bbmatrix%7D,%5Cquad%20%5Cmathbf%20C_1=%5Cbegin%7Bbmatrix%7D1&amp;0%5Cend%7Bbmatrix%7D;%5Cqquad%0A%5Cmathbf%20A_2=%5Cbegin%7Bbmatrix%7D0.9&amp;-0.1%5C%5C0.1&amp;1.1%5Cend%7Bbmatrix%7D,%5Cquad%20%5Cmathbf%20C_2=%5Cbegin%7Bbmatrix%7D0&amp;1%5Cend%7Bbmatrix%7D.%0A"></p>
+<p>Only one state component is observed at each step, and the two are observed in turn. The noises are <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_u=q%5C,%5Cmathbf%20I_2"> and <img src="https://latex.codecogs.com/png.latex?K_N=r">. The prior is <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(-1)%5Csim%5Cmathcal%20N(%5Cmathbf%200,%5Cmathbf%20I_2)">, so the filter starts from <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(-1%5Cmid-1)=%5Cmathbf%200"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon(-1%5Cmid-1)=%5Cmathbf%20I_2">. Fifty steps are simulated for <img src="https://latex.codecogs.com/png.latex?(q,r)=(0.1,0.1)"> and <img src="https://latex.codecogs.com/png.latex?(10,10)">. Figure&nbsp;4 shows the true states, the estimates, and bands of <img src="https://latex.codecogs.com/png.latex?%5Cpm2"> standard deviations taken from the diagonal of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l)">.</p>
+<div id="cell-fig-tv" class="cell" data-execution_count="4">
+<div class="cell-output cell-output-display">
+<div id="fig-tv" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-tv-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://dreamian.github.io/study/communication/random-signal-theory/13-linear-waveform-estimation-kalman_files/figure-html/fig-tv-output-1.png" width="780" height="517" class="figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-tv-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;4: Time-varying model. True states (solid), Kalman estimates (dashed) and bands of plus or minus two standard deviations from the filtered error covariance, for low noise (left) and high noise (right).
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<ul>
+<li><strong>The bands breathe.</strong> At each step only one component is measured, so its band narrows while the other band widens. The update acts only through <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C(l)">, whereas the prediction inflates every direction.</li>
+<li><strong>The filter’s own covariance is honest.</strong> Most true values stay inside the bands, about 95% as expected for Gaussian errors.</li>
+<li><strong>Both settings track equally well relative to their scale.</strong> Multiplying <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_u"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_N"> by the same factor multiplies every covariance by that factor but leaves the gain Equation&nbsp;26 unchanged, because the factor cancels between <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon%5Cmathbf%20C%5ET"> and the inverse. Only the first few gains differ here, because the prior covariance <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20I_2"> was not scaled.</li>
+<li><strong>Time variation needed no special treatment.</strong> It enters only through <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A(l)"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C(l)">.</li>
+</ul>
+</section>
+<section id="sec-vs-wiener" class="level1" data-number="14">
+<h1 data-number="14"><span class="header-section-number">14</span> Kalman versus Wiener</h1>
+<div id="tbl-vs" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-vs-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;6: The Kalman and Wiener filters compared
+</figcaption>
+<div aria-describedby="tbl-vs-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Aspect</th>
+<th>Kalman filter</th>
+<th>Wiener filter</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Model</td>
+<td>state-variable model with known <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A(l)">, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C(l)">, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_u(l)">, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_N(l)"></td>
+<td>correlation functions of signal and noise</td>
+</tr>
+<tr class="even">
+<td>Statistics</td>
+<td>may vary with time</td>
+<td>stationary</td>
+</tr>
+<tr class="odd">
+<td>Computation</td>
+<td>recursive: a fixed amount of work per new sample</td>
+<td>the whole window enters one linear system, or one fixed filter</td>
+</tr>
+<tr class="even">
+<td>Data flow</td>
+<td>sequential, suited to real-time use</td>
+<td>a block of data, or a fixed filter in steady state</td>
+</tr>
+<tr class="odd">
+<td>Time variation</td>
+<td>the gain follows changes in the known model</td>
+<td>assumes a fixed environment</td>
+</tr>
+<tr class="even">
+<td>Optimality</td>
+<td>best linear estimator; best of all estimators if Gaussian</td>
+<td>best linear estimator for stationary processes</td>
+</tr>
+<tr class="odd">
+<td>Cost</td>
+<td>matrix operations in the state dimension at every step</td>
+<td>light once the filter is designed</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>“Adaptive” should be read with care here: the Kalman gain follows the model it is given, but the filter does not learn unknown statistics.</p>
+<p>The two filters are not rivals. The Kalman filter generalizes the Wiener filter to time-varying statistics, and for a stable time-invariant model the gain converges, the filter becomes time-invariant, and it coincides with the causal Wiener filter that uses the entire past. For the first-order example this common filter is Equation&nbsp;32.</p>
+<div class="callout callout-style-default callout-note callout-titled" title="Check: the steady-state filter solves the Wiener–Hopf equation">
+<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-12-contents" aria-controls="callout-12" aria-expanded="false" aria-label="Toggle callout">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Check: the steady-state filter solves the Wiener–Hopf equation
+</div>
+<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
+</div>
+<div id="callout-12" class="callout-12-contents callout-collapse collapse">
+<div class="callout-body-container callout-body">
+<p>For the first-order model, <img src="https://latex.codecogs.com/png.latex?K_S(m)=%5Ctfrac43%5Cbig(%5Ctfrac12%5Cbig)%5E%7B%7Cm%7C%7D"> and <img src="https://latex.codecogs.com/png.latex?K_X(m)=K_S(m)+%5Ctfrac87%5C,%5Cdelta(m)">. A causal filter <img src="https://latex.codecogs.com/png.latex?%5Chat%20S(l)=%5Csum_%7Bk%5Cge0%7Dh_kX(l-k)"> is optimal when its error is orthogonal to every past observation, which is the Wiener–Hopf condition</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Csum_%7Bk%5Cge0%7Dh_k%5C,K_X(j-k)=K_S(j)%5Cqquad%5Ctext%7Bfor%20all%20%7D%20j%5Cge0%20.%0A"></p>
+<p>The steady-state filter Equation&nbsp;32 has <img src="https://latex.codecogs.com/png.latex?h_k=%5Ctfrac12%5Cbig(%5Ctfrac14%5Cbig)%5Ek">. Splitting the sum at <img src="https://latex.codecogs.com/png.latex?k=j">,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Csum_%7Bk%5Cge0%7D%5CBig(%5Ctfrac14%5CBig)%5Ek%5CBig(%5Ctfrac12%5CBig)%5E%7B%7Cj-k%7C%7D%0A=%5Cunderbrace%7B%5CBig(%5Ctfrac12%5CBig)%5Ej%5Csum_%7Bk=0%7D%5E%7Bj%7D%5CBig(%5Ctfrac12%5CBig)%5Ek%7D_%7B2(1/2)%5Ej-(1/4)%5Ej%7D%0A+%5Cunderbrace%7B2%5Ej%5Csum_%7Bk%3Ej%7D%5CBig(%5Ctfrac18%5CBig)%5Ek%7D_%7B(1/4)%5Ej/7%7D%0A=2%5CBig(%5Ctfrac12%5CBig)%5Ej-%5Ctfrac67%5CBig(%5Ctfrac14%5CBig)%5Ej%20,%0A"></p>
+<p>so</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Csum_%7Bk%5Cge0%7Dh_kK_X(j-k)=%5Ctfrac43%5Ccdot%5Ctfrac12%5CBig%5B2%5CBig(%5Ctfrac12%5CBig)%5Ej-%5Ctfrac67%5CBig(%5Ctfrac14%5CBig)%5Ej%5CBig%5D+%5Ctfrac87%5Ccdot%5Ctfrac12%5CBig(%5Ctfrac14%5CBig)%5Ej=%5Ctfrac43%5CBig(%5Ctfrac12%5CBig)%5Ej=K_S(j).%0A"></p>
+<p>The steady-state Kalman filter is the Wiener filter for this problem. Numerically, a long FIR Wiener filter reproduces the taps <img src="https://latex.codecogs.com/png.latex?%5Ctfrac12%5Cbig(%5Ctfrac14%5Cbig)%5Ek"> to machine precision.</p>
+</div>
+</div>
+</div>
+</section>
+<section id="sec-memory" class="level1" data-number="15">
+<h1 data-number="15"><span class="header-section-number">15</span> How to remember the derivations</h1>
+<section id="one-script-per-result" class="level2" data-number="15.1">
+<h2 data-number="15.1" class="anchored" data-anchor-id="one-script-per-result"><span class="header-section-number">15.1</span> One script per result</h2>
+<div id="tbl-scripts" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-scripts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;7: Every derivation as a short script
+</figcaption>
+<div aria-describedby="tbl-scripts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 23%">
+<col style="width: 20%">
+<col style="width: 32%">
+<col style="width: 23%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Result</th>
+<th style="text-align: left;">Start from</th>
+<th style="text-align: left;">Moves</th>
+<th style="text-align: left;">What survives</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20S%7D=%5Cmathbf%20C%5Chat%7B%5Cmathbf%20v%7D"> (Equation&nbsp;4)</td>
+<td style="text-align: left;">optimality of <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D"></td>
+<td style="text-align: left;">3 (linearity)</td>
+<td style="text-align: left;">—</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">predictor (Equation&nbsp;10)</td>
+<td style="text-align: left;">unrolled state equation</td>
+<td style="text-align: left;">3 (linearity), 2 (future kicks <img src="https://latex.codecogs.com/png.latex?%5Cto%5Cmathbf%200">)</td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5CPhi%5Chat%7B%5Cmathbf%20v%7D(l%5Cmid%20l)"></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M=(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A"> (Equation&nbsp;16)</td>
+<td style="text-align: left;">orthogonality against <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D_p"></td>
+<td style="text-align: left;">4 (pull), 1 + 3 (Equation&nbsp;15), 2 (remove <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N">, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u">), 4 (cancel)</td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A%5Cmathbf%20R"> on the left side</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">filter equation (Equation&nbsp;17)</td>
+<td style="text-align: left;">structure and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M"></td>
+<td style="text-align: left;">distribute, factor <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G"> on the left</td>
+<td style="text-align: left;">—</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">one-step predictor (Equation&nbsp;18)</td>
+<td style="text-align: left;">orthogonality against <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D_p"></td>
+<td style="text-align: left;">2 (remove <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u">), 1 + 3, 4</td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%5Cmathbf%20R"> on the right side</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">E1, E2, E3 (Equation&nbsp;20 to Equation&nbsp;23)</td>
+<td style="text-align: left;">definitions of the errors</td>
+<td style="text-align: left;">1 (split); innovation <img src="https://latex.codecogs.com/png.latex?=%5Cmathbf%20C%5Cboldsymbol%5Cvarepsilon+%5Cmathbf%20N"></td>
+<td style="text-align: left;">—</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">covariance prediction (Equation&nbsp;24)</td>
+<td style="text-align: left;">E1</td>
+<td style="text-align: left;">4 (pull), 2 (cross terms)</td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%5Cmathbf%20K%5Cmathbf%20A%5ET+%5Cmathbf%20K_u"></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">gain (Equation&nbsp;26)</td>
+<td style="text-align: left;">orthogonality against <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(l)"></td>
+<td style="text-align: left;">E2 and E3; 2 and 3 remove four of six products</td>
+<td style="text-align: left;">the <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon%5Cboldsymbol%5Cvarepsilon"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20N%5Cmathbf%20N"> terms</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">covariance update (Equation&nbsp;28)</td>
+<td style="text-align: left;">E2, giving the Joseph form</td>
+<td style="text-align: left;">the gain condition cancels the mixed terms</td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K-%5Cmathbf%20G%5Cmathbf%20C%5Cmathbf%20K"></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">initial conditions (Equation&nbsp;29)</td>
+<td style="text-align: left;">no data</td>
+<td style="text-align: left;">LMMSE estimate = mean</td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%200"> and the prior covariance</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="five-sentences" class="level2" data-number="15.2">
+<h2 data-number="15.2" class="anchored" data-anchor-id="five-sentences"><span class="header-section-number">15.2</span> Five sentences</h2>
+<ol type="1">
+<li><strong>Predict with the model; correct with the surprise.</strong></li>
+<li><strong>Fresh noise is blind to the past</strong> (whiteness, assumed); <strong>the optimal error is blind to its own data</strong> (orthogonality, earned).</li>
+<li><strong>Prediction inflates</strong>, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%5Cmathbf%20K%5Cmathbf%20A%5ET+%5Cmathbf%20K_u">; <strong>the update deflates</strong>, <img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20K">.</li>
+<li><strong>The gain is a regression coefficient:</strong> <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G=%5Coperatorname%7BCov%7D(%5Cboldsymbol%5Cvarepsilon,%5Cmathbf%20e)%5Coperatorname%7BCov%7D(%5Cmathbf%20e)%5E%7B-1%7D">, with <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon"> the prediction error and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20e"> the innovation.</li>
+<li><strong>No surprise, no change</strong> forces <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M=(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20A">.</li>
+</ol>
+</section>
+<section id="common-traps" class="level2" data-number="15.3">
+<h2 data-number="15.3" class="anchored" data-anchor-id="common-traps"><span class="header-section-number">15.3</span> Common traps</h2>
+<ul>
+<li><strong>Truth versus estimate.</strong> The input noise is absent from the predictor but present in its error.</li>
+<li><strong>Matrix order.</strong> Factor <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G"> on the left; a covariance transforms as <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%5Cmathbf%20K%5Cmathbf%20A%5ET">, not <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20A%5E2%5Cmathbf%20K">.</li>
+<li><strong>Invertibility of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20R"></strong> is assumed and fails at <img src="https://latex.codecogs.com/png.latex?l=0">. It buys the uniqueness of <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20M"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20L">, not a different estimate.</li>
+<li><strong>The short covariance update</strong> <img src="https://latex.codecogs.com/png.latex?(%5Cmathbf%20I-%5Cmathbf%20G%5Cmathbf%20C)%5Cmathbf%20K"> requires the optimal gain; otherwise use the Joseph form.</li>
+<li><strong>“Uncorrelated” always has a reason:</strong> whiteness or orthogonality. Naming it prevents silent mistakes.</li>
+</ul>
+</section>
+</section>
+<section id="sec-practice" class="level1" data-number="16">
+<h1 data-number="16"><span class="header-section-number">16</span> Practice problems</h1>
+<p><strong>Problem 1 (prediction horizon).</strong> For a time-invariant model, show that <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K(%5Cell_e)%5Cequiv%5Cmathbf%20K_%5Cvarepsilon(l+%5Cell_e%5Cmid%20l)"> satisfies <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K(%5Cell_e+1)=%5Cmathbf%20A%5Cmathbf%20K(%5Cell_e)%5Cmathbf%20A%5ET+%5Cmathbf%20K_u">. For the first example in steady state, compute <img src="https://latex.codecogs.com/png.latex?K(1)">, <img src="https://latex.codecogs.com/png.latex?K(2)"> and the limit.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="Solution">
+<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-13-contents" aria-controls="callout-13" aria-expanded="false" aria-label="Toggle callout">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Solution
+</div>
+<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
+</div>
+<div id="callout-13" class="callout-13-contents callout-collapse collapse">
+<div class="callout-body-container callout-body">
+<p>The true state obeys <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(l+%5Cell_e+1)=%5Cmathbf%20A%5Cmathbf%20v(l+%5Cell_e)+%5Cmathbf%20u(l+%5Cell_e+1)">, and the prediction obeys <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(l+%5Cell_e+1%5Cmid%20l)=%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D(l+%5Cell_e%5Cmid%20l)"> because the new kick is estimated as zero. Subtracting, <img src="https://latex.codecogs.com/png.latex?%5Cboldsymbol%5Cvarepsilon(l+%5Cell_e+1%5Cmid%20l)=%5Cmathbf%20A%5Cboldsymbol%5Cvarepsilon(l+%5Cell_e%5Cmid%20l)+%5Cmathbf%20u(l+%5Cell_e+1)">. The kick is fresh with respect to everything in the old error (Move 2), so the covariances add.</p>
+<p>With <img src="https://latex.codecogs.com/png.latex?a=%5Ctfrac12">, <img src="https://latex.codecogs.com/png.latex?K_u=1"> and <img src="https://latex.codecogs.com/png.latex?K(0)=%5Ctfrac47">: <img src="https://latex.codecogs.com/png.latex?K(1)=%5Ctfrac17+1=%5Ctfrac87">, the steady one-step prediction variance, as it should be; <img src="https://latex.codecogs.com/png.latex?K(2)=%5Ctfrac27+1=%5Ctfrac97">; and the limit solves <img src="https://latex.codecogs.com/png.latex?K=%5Ctfrac14K+1">, so <img src="https://latex.codecogs.com/png.latex?K=%5Ctfrac43">, the prior variance (Figure&nbsp;2).</p>
+</div>
+</div>
+</div>
+<p><strong>Problem 2 (a cross term).</strong> Show that <img src="https://latex.codecogs.com/png.latex?E%5Cbig%5B%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)%5Chat%7B%5Cmathbf%20v%7D%5ET(l%5Cmid%20l-1)%5Cbig%5D=%5Cmathbf%200">, and name the move behind each step.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="Solution">
+<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-14-contents" aria-controls="callout-14" aria-expanded="false" aria-label="Toggle callout">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Solution
+</div>
+<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
+</div>
+<div id="callout-14" class="callout-14-contents callout-collapse collapse">
+<div class="callout-body-container callout-body">
+<p>By Equation&nbsp;20 and Equation&nbsp;18,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AE%5Cbig%5B(%5Cmathbf%20A%5Cboldsymbol%5Cvarepsilon_p+%5Cmathbf%20u(l))(%5Cmathbf%20A%5Chat%7B%5Cmathbf%20v%7D_p)%5ET%5Cbig%5D%0A=%5Cmathbf%20A%5C,E%5B%5Cboldsymbol%5Cvarepsilon_p%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D%5C,%5Cmathbf%20A%5ET+E%5B%5Cmathbf%20u(l)%5Chat%7B%5Cmathbf%20v%7D_p%5ET%5D%5C,%5Cmathbf%20A%5ET%20.%0A"></p>
+<p>The first term vanishes by Move 3 (the optimal error is orthogonal to the estimate built from its own data), the second by Move 2 (<img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20u(l)"> is fresh). The result is natural: the one-step prediction is itself an LMMSE estimate from <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(0),%5Cdots,%5Cmathbf%20X(l-1)">, so its error is orthogonal to it.</p>
+</div>
+</div>
+</div>
+<p><strong>Problem 3 (random walk).</strong> Let <img src="https://latex.codecogs.com/png.latex?v(l)=v(l-1)+u(l)"> with <img src="https://latex.codecogs.com/png.latex?K_u=q">, and <img src="https://latex.codecogs.com/png.latex?X(l)=v(l)+N(l)"> with <img src="https://latex.codecogs.com/png.latex?K_N=r">. Find the steady-state prediction variance <img src="https://latex.codecogs.com/png.latex?P"> and gain <img src="https://latex.codecogs.com/png.latex?G">, and interpret the limits <img src="https://latex.codecogs.com/png.latex?r%5Cto0"> and <img src="https://latex.codecogs.com/png.latex?q%5Cto0">.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="Solution">
+<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-15-contents" aria-controls="callout-15" aria-expanded="false" aria-label="Toggle callout">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Solution
+</div>
+<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
+</div>
+<div id="callout-15" class="callout-15-contents callout-collapse collapse">
+<div class="callout-body-container callout-body">
+<p>In steady state, <img src="https://latex.codecogs.com/png.latex?P=%5Cfrac%7BP%5C,r%7D%7BP+r%7D+q">. Multiplying by <img src="https://latex.codecogs.com/png.latex?P+r"> gives <img src="https://latex.codecogs.com/png.latex?P%5E2-qP-qr=0">, so</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AP=%5Cfrac%7Bq+%5Csqrt%7Bq%5E2+4qr%7D%7D%7B2%7D,%5Cqquad%20G=%5Cfrac%7BP%7D%7BP+r%7D.%0A"></p>
+<ul>
+<li><img src="https://latex.codecogs.com/png.latex?r%5Cto0">: <img src="https://latex.codecogs.com/png.latex?P%5Cto%20q"> and <img src="https://latex.codecogs.com/png.latex?G%5Cto1">. The observations are perfect, so the filter copies them.</li>
+<li><img src="https://latex.codecogs.com/png.latex?q%5Cto0">: <img src="https://latex.codecogs.com/png.latex?P%5Capprox%5Csqrt%7Bqr%7D"> and <img src="https://latex.codecogs.com/png.latex?G%5Capprox%5Csqrt%7Bq/r%7D%5Cto0">. The state hardly moves, so the filter averages over a long memory and gives each new observation little weight.</li>
+</ul>
+</div>
+</div>
+</div>
+<p><strong>Problem 4 (the innovation).</strong> Show that <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20e(l)"> is orthogonal to <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20X(k)"> for every <img src="https://latex.codecogs.com/png.latex?k%5Cle%20l-1">, and that <img src="https://latex.codecogs.com/png.latex?E%5Cbig%5B%5Cmathbf%20e(l)%5Cmathbf%20e%5ET(l)%5Cbig%5D=%5Cmathbf%20C%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5Cmathbf%20C%5ET+%5Cmathbf%20K_N">.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="Solution">
+<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-16-contents" aria-controls="callout-16" aria-expanded="false" aria-label="Toggle callout">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Solution
+</div>
+<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
+</div>
+<div id="callout-16" class="callout-16-contents callout-collapse collapse">
+<div class="callout-body-container callout-body">
+<p>By Equation&nbsp;22 and Equation&nbsp;20, <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20e(l)=%5Cmathbf%20C%5Cmathbf%20A%5Cboldsymbol%5Cvarepsilon_p+%5Cmathbf%20C%5Cmathbf%20u(l)+%5Cmathbf%20N(l)">. For <img src="https://latex.codecogs.com/png.latex?k%5Cle%20l-1">, <img src="https://latex.codecogs.com/png.latex?E%5B%5Cboldsymbol%5Cvarepsilon_p%5Cmathbf%20X%5ET(k)%5D=%5Cmathbf%200"> by Move 3, and <img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20u(l)%5Cmathbf%20X%5ET(k)%5D=E%5B%5Cmathbf%20N(l)%5Cmathbf%20X%5ET(k)%5D=%5Cmathbf%200"> by Move 2, so <img src="https://latex.codecogs.com/png.latex?E%5B%5Cmathbf%20e(l)%5Cmathbf%20X%5ET(k)%5D=%5Cmathbf%200">.</p>
+<p>For the covariance, <img src="https://latex.codecogs.com/png.latex?E%5Cbig%5B(%5Cmathbf%20C%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)+%5Cmathbf%20N(l))(%5Cmathbf%20C%5Cboldsymbol%5Cvarepsilon(l%5Cmid%20l-1)+%5Cmathbf%20N(l))%5ET%5Cbig%5D"> has vanishing cross terms by Move 2, leaving <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20C%5Cmathbf%20K_%5Cvarepsilon(l%5Cmid%20l-1)%5Cmathbf%20C%5ET+%5Cmathbf%20K_N">. Since every earlier innovation is built from earlier observations, the innovations are also mutually uncorrelated: the filter turns the observations into a white sequence of genuinely new information.</p>
+</div>
+</div>
+</div>
+<p><strong>Problem 5 (the first step is an ordinary LMMSE estimate).</strong> Show that at <img src="https://latex.codecogs.com/png.latex?l=0"> the filter gives <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(0%5Cmid0)=%5Cmathbf%20K_%7BvX%7D%5Cmathbf%20K_X%5E%7B-1%7D%5Cmathbf%20X(0)">, where <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%7BvX%7D=E%5B%5Cmathbf%20v(0)%5Cmathbf%20X%5ET(0)%5D"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_X=E%5B%5Cmathbf%20X(0)%5Cmathbf%20X%5ET(0)%5D">.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="Solution">
+<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-17-contents" aria-controls="callout-17" aria-expanded="false" aria-label="Toggle callout">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Solution
+</div>
+<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
+</div>
+<div id="callout-17" class="callout-17-contents callout-collapse collapse">
+<div class="callout-body-container callout-body">
+<p>From Equation&nbsp;29, <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(0%5Cmid-1)=%5Cmathbf%20A%5Ccdot%5Cmathbf%200=%5Cmathbf%200"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%5Cvarepsilon(0%5Cmid-1)=%5Cmathbf%20A%5C,E%5B%5Cmathbf%20v(-1)%5Cmathbf%20v%5ET(-1)%5D%5C,%5Cmathbf%20A%5ET+%5Cmathbf%20K_u=E%5B%5Cmathbf%20v(0)%5Cmathbf%20v%5ET(0)%5D%5Cequiv%5Cmathbf%20K_v(0)">, since <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20v(0)=%5Cmathbf%20A%5Cmathbf%20v(-1)+%5Cmathbf%20u(0)"> with uncorrelated terms. The update then gives <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cmathbf%20v%7D(0%5Cmid0)=%5Cmathbf%20G(0)%5Cmathbf%20X(0)"> with <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20G(0)=%5Cmathbf%20K_v(0)%5Cmathbf%20C%5ET%5Cbig(%5Cmathbf%20C%5Cmathbf%20K_v(0)%5Cmathbf%20C%5ET+%5Cmathbf%20K_N%5Cbig)%5E%7B-1%7D">. Because <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%7BvX%7D=E%5B%5Cmathbf%20v(0)(%5Cmathbf%20C%5Cmathbf%20v(0)+%5Cmathbf%20N(0))%5ET%5D=%5Cmathbf%20K_v(0)%5Cmathbf%20C%5ET"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_X=%5Cmathbf%20C%5Cmathbf%20K_v(0)%5Cmathbf%20C%5ET+%5Cmathbf%20K_N">, this is <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20K_%7BvX%7D%5Cmathbf%20K_X%5E%7B-1%7D%5Cmathbf%20X(0)">.</p>
+<p>The first step is the familiar one-shot LMMSE estimate. Every later step does the same thing, with the prediction and its covariance playing the role of the prior.</p>
+</div>
+</div>
+</div>
+
+
+</section>
+
+ ]]></description>
+  <guid>https://dreamian.github.io/study/communication/random-signal-theory/13-linear-waveform-estimation-kalman.html</guid>
+  <pubDate>Fri, 11 Dec 2026 15:00:00 GMT</pubDate>
+</item>
 <item>
   <title>Waveform Estimation I: Linear MMSE Waveform Estimators and the FIR Wiener Filter</title>
   <link>https://dreamian.github.io/study/communication/random-signal-theory/12-linear-waveform-estimation-wiener.html</link>
@@ -14296,851 +15459,6 @@ Figure&nbsp;1: Witch of Agnesi with tangent at x = -1 (left); serpentine with ta
 
  ]]></description>
   <guid>https://dreamian.github.io/study/machine-learning/reinforcement-learning/q-learning.html</guid>
-  <pubDate>Thu, 15 Oct 2026 15:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>Introduction to Reinforcement Learning</title>
-  <link>https://dreamian.github.io/study/machine-learning/reinforcement-learning/rl-introduction.html</link>
-  <description><![CDATA[ 
-
-
-
-
-<section id="sec-howto" class="level1" data-number="1">
-<h1 data-number="1"><span class="header-section-number">1</span> Usage</h1>
-<p>Each node is in the following order.</p>
-<ol type="1">
-<li><strong>Question</strong>: Node title.</li>
-<li><strong>Question to Think of First</strong>: A question to answer yourself before looking at the answer.</li>
-<li><strong>Answer</strong>: One or two sentences or a short expression.</li>
-<li><strong>Basis / Derivation</strong>: It is folded. Try writing on it yourself first, then unfold it.</li>
-<li><strong>Significance</strong>: It is folded. What this result enables in the subsequent stages.</li>
-<li><strong>↓ Go Down / ↑ Go Up</strong>: Child/Parent Node.</li>
-</ol>
-<p>For nodes marked with ✍, the guidance question is placed first, and the solution is folded separately.</p>
-<p>Common notation: Status <img src="https://latex.codecogs.com/png.latex?s_t%5Cin%20S">, Action <img src="https://latex.codecogs.com/png.latex?a_t%5Cin%20A">, Reward <img src="https://latex.codecogs.com/png.latex?r(s,a)">, Transition Probability <img src="https://latex.codecogs.com/png.latex?p(s'%5Cmid%20s,a)">, Discount Rate <img src="https://latex.codecogs.com/png.latex?%5Cgamma%5Cin%5B0,1)">. <img src="https://latex.codecogs.com/png.latex?%0A(Tv)(s)=%5Cmax_%7Ba%7D%5CBig%5Br(s,a)+%5Cgamma%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)%5C,v(s')%5CBig%5D,%5Cqquad%0AQ%5E*(s,a)=r(s,a)+%5Cgamma%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)%5C,v%5E*(s').%0A"></p>
-</section>
-<section id="sec-tree" class="level1" data-number="2">
-<h1 data-number="2"><span class="header-section-number">2</span> Entire Tree</h1>
-<ul>
-<li><strong>0. Starting Point</strong>: RL is the problem of goal-oriented agents interacting with uncertain environments → Section&nbsp;3.1
-<ul>
-<li>Data → Information → Decision Making → Section&nbsp;3.1.1</li>
-</ul></li>
-<li><strong>I. Combined with two roots</strong>
-<ul>
-<li>Optimal Control and the Two Limitations of DP → Section&nbsp;4.1
-<ul>
-<li>Curse of Dimensions as a Number → Section&nbsp;4.1.1</li>
-<li>Where is the model dependency hidden → Section&nbsp;4.1.2</li>
-</ul></li>
-<li>Trial and error learning → Section&nbsp;4.2</li>
-<li>Combine: Solve optimal control by trial and error → Section&nbsp;4.3</li>
-</ul></li>
-<li><strong>II. Five Characteristics of RL</strong> → Section&nbsp;5.1
-<ul>
-<li>✍ Why rewards are not labels → Section&nbsp;5.1.1</li>
-<li>Lazy feedback and non-iid data → Section&nbsp;5.1.2</li>
-<li>Behavior changes data distribution → Section&nbsp;5.1.3</li>
-<li>Search–Utilize Tradeoff → Section&nbsp;5.1.4</li>
-</ul></li>
-<li><strong>III. Formalization</strong>
-<ul>
-<li>State·Behavior·Reward·Policy → Section&nbsp;6.1</li>
-<li>✍ Why behavior has long-term effects, and how immediate rewards are sacrificed → Section&nbsp;6.1.1</li>
-<li>Why are MDP problems difficult to solve → Section&nbsp;6.1.2</li>
-</ul></li>
-<li><strong>IV. RL Problem</strong>: Solve the MDP when the model <img src="https://latex.codecogs.com/png.latex?(p,r)"> is unknown → Section&nbsp;7.1
-<ul>
-<li>What is assumed not to know → Section&nbsp;7.1.1</li>
-<li>Why it is useful and why it is difficult → Section&nbsp;7.1.2</li>
-</ul></li>
-<li><strong>V. Algorithm Classification</strong> → Section&nbsp;8.1</li>
-<li><strong>VI. Cleanup</strong> → Section&nbsp;9.1</li>
-</ul>
-</section>
-<section id="sec-part0" class="level1" data-number="3">
-<h1 data-number="3"><span class="header-section-number">3</span> 0. Starting point</h1>
-<section id="sec-rl0" class="level2" data-number="3.1">
-<h2 data-number="3.1" class="anchored" data-anchor-id="sec-rl0"><span class="header-section-number">3.1</span> What kind of problem is reinforcement learning?</h2>
-<p><strong>A question to consider first.</strong> In the MDPs discussed so far, <img src="https://latex.codecogs.com/png.latex?p"> and <img src="https://latex.codecogs.com/png.latex?r"> were given. What does the agent <strong>exchange</strong> with the environment, and what does it gain from that exchange?</p>
-<p><strong>Answer.</strong> Reinforcement learning is the problem of <strong>goal-oriented agents interacting with an uncertain environment</strong>. The agent sends out an action (decision), and the environment returns the next state and a reward (feedback). Through this interaction, the agent learns about the environment while simultaneously learning a better policy. In other words</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7Binteraction%7D%5C%20%5CLongrightarrow%5C%20%5Ctext%7Badaptation%7D.%0A"></p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-1-contents" aria-controls="callout-1" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-1" class="callout-1-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>“Goal-oriented” means that there is an objective function (expected cumulative reward). This is the root of optimal control → Section&nbsp;4.1</li>
-<li>“Adaptation through interaction” is rooted in trial-and-error learning → Section&nbsp;4.2</li>
-<li>Most model-free methods do not <strong>explicitly</strong> estimate the environment’s model <img src="https://latex.codecogs.com/png.latex?p"> in interactions. They directly update values or policies → Section&nbsp;8.1</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↓ Scroll Down</strong>: Section&nbsp;3.1.1</p>
-<section id="sec-rl0a" class="level3" data-number="3.1.1">
-<h3 data-number="3.1.1" class="anchored" data-anchor-id="sec-rl0a"><span class="header-section-number">3.1.1</span> If intelligent systems are viewed as Data → Information → Decision Making, what role does RL play?</h3>
-<p><strong>Answer.</strong> Taking autonomous vehicles as an example, intelligence can be divided into two stages.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cunderbrace%7B%5Ctext%7BData%7D%5Cto%5Ctext%7BInformation%7D%7D_%7B%5Ctext%7B%EC%84%BC%EC%84%9C%20%EB%8D%B0%EC%9D%B4%ED%84%B0%EC%97%90%EC%84%9C%20%EC%A3%BC%EB%B3%80%20%EC%B0%A8%EB%9F%89%C2%B7%EB%B3%B4%ED%96%89%EC%9E%90%20%EC%A0%95%EB%B3%B4%20%EC%B6%94%EC%B6%9C%7D%7D%0A%5Cqquad%0A%5Cunderbrace%7B%5Ctext%7BInformation%7D%5Cto%5Ctext%7BDecision%7D%7D_%7B%5Ctext%7B%EA%B5%90%ED%86%B5%20%EC%83%81%ED%99%A9%EC%97%90%20%EB%A7%9E%EB%8A%94%20%EC%A3%BC%ED%96%89%20%ED%8C%90%EB%8B%A8%7D%7D%0A"></p>
-<p>Usually, the two parts are designed separately, but RL can be an algorithm that learns <strong>end-to-end</strong> from data to decision-making. Such a system must adapt to uncertainties such as other vehicles and people, weather, road construction, and passengers.</p>
-<p><strong>↑ Go Up</strong>: Section&nbsp;3.1</p>
-</section>
-</section>
-</section>
-<section id="sec-partI" class="level1" data-number="4">
-<h1 data-number="4"><span class="header-section-number">4</span> I. Combine with two roots</h1>
-<section id="sec-rl1" class="level2" data-number="4.1">
-<h2 data-number="4.1" class="anchored" data-anchor-id="sec-rl1"><span class="header-section-number">4.1</span> What does optimal control solve, and where does DP get stuck?</h2>
-<p><strong>First question to consider.</strong> When applying VI·PI earlier, (i) what did you absolutely have to know, and (ii) what was the amount of computation proportional to?</p>
-<p><strong>Answer.</strong> Optimal control is the problem of designing a controller that maximizes the performance of a dynamic system over an entire time interval (finite or infinite). The key point is that the objective is the performance of the entire interval, not the performance at a single point in time. Although Bellman’s dynamic programming in the 1950s laid the foundation for this problem, DP has two limitations.</p>
-<ol type="1">
-<li><strong>Model Knowledge</strong>: You must fully understand <img src="https://latex.codecogs.com/png.latex?p"> (and <img src="https://latex.codecogs.com/png.latex?r">) to apply the Bellman operator → Section&nbsp;4.1.2</li>
-<li><strong>Scalability</strong>: State space grows exponentially with respect to dimension (curse of dimension) → Section&nbsp;4.1.1</li>
-</ol>
-<p>RL is an attempt to solve these two problems of (stochastic) optimal control. It can be used without a model and finds a tractable approximate solution instead of the exact optimal solution.</p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance: The goal determines the year">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-2-contents" aria-controls="callout-2" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance: The goal determines the year
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-2" class="callout-2-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>In the path problem from a starting point to a destination, if the goal is time reduction, one path becomes optimal, and if the goal is fuel minimization, the other path becomes optimal. In optimal control, “optimal” is meaningful only with respect to the objective function. This is the same reason why the reward design determines the outcome policy in RL.</p>
-</div>
-</div>
-</div>
-<p><strong>↓ Down</strong>: Section&nbsp;4.1.1 · Section&nbsp;4.1.2 <strong>↑ Up</strong>: Section&nbsp;3.1</p>
-<section id="sec-rl1a" class="level3" data-number="4.1.1">
-<h3 data-number="4.1.1" class="anchored" data-anchor-id="sec-rl1a"><span class="header-section-number">4.1.1</span> If you write the Curse of Dimensions as a number</h3>
-<p><strong>First question to consider.</strong> If the state consists of <img src="https://latex.codecogs.com/png.latex?d"> components and each component is discretized into <img src="https://latex.codecogs.com/png.latex?k"> steps, what is <img src="https://latex.codecogs.com/png.latex?%7CS%7C">? VI What is the cost of one step?</p>
-<p><strong>Answer.</strong> <img src="https://latex.codecogs.com/png.latex?%0A%7CS%7C=k%5Ed,%5Cqquad%0A%5Ctext%7BVI%201%ED%9A%8C%20%EB%B9%84%EC%9A%A9%7D=O%5Cbig(%7CS%7C%5E2%7CA%7C%5Cbig)=O%5Cbig(k%5E%7B2d%7D%7CA%7C%5Cbig),%5Cqquad%0A%5Ctext%7B%EA%B2%B0%EC%A0%95%EC%A0%81%20stationary%20%EC%A0%95%EC%B1%85%20%EC%88%98%7D=%7CA%7C%5E%7B%7CS%7C%7D=%7CA%7C%5E%7Bk%5Ed%7D.%0A"></p>
-<div class="callout callout-style-default callout-note callout-titled" title="Basis">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-3-contents" aria-controls="callout-3" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Basis
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-3" class="callout-3-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li><strong>VI 1 time</strong>: Calculate <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)v(s')"> for all <img src="https://latex.codecogs.com/png.latex?(s,a)">. Since <img src="https://latex.codecogs.com/png.latex?(s,a)"> is the sum of <img src="https://latex.codecogs.com/png.latex?%7CS%7C%7CA%7C">, each <img src="https://latex.codecogs.com/png.latex?%7CS%7C"> term, <img src="https://latex.codecogs.com/png.latex?%7CS%7C%5E2%7CA%7C">.</li>
-<li><strong>Number of Policies</strong>: Since one action is chosen independently for each state, <img src="https://latex.codecogs.com/png.latex?%7CA%7C%5E%7B%7CS%7C%7D">. As MDP theory has shown that deterministic stationary policies are sufficient, the search space is finite, but its size is an exponent of <img src="https://latex.codecogs.com/png.latex?%7CS%7C">.</li>
-<li>Example: If <img src="https://latex.codecogs.com/png.latex?d=10"> and <img src="https://latex.codecogs.com/png.latex?k=10">, then <img src="https://latex.codecogs.com/png.latex?%7CS%7C=10%5E%7B10%7D">. Just storing <img src="https://latex.codecogs.com/png.latex?v"> requires <img src="https://latex.codecogs.com/png.latex?10%5E%7B10%7D"> elements.</li>
-</ul>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-4-contents" aria-controls="callout-4" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-4" class="callout-4-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>As long as <img src="https://latex.codecogs.com/png.latex?v"> or <img src="https://latex.codecogs.com/png.latex?Q"> are treated exactly as a <strong>tabular</strong>, this cost cannot be avoided. Therefore, RL abandons exact solutions from the outset and reduces the representation using functional approximations (linear features, neural networks). The price for this is the difficulty of “limited representation” → Section&nbsp;7.1.2</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;4.1</p>
-</section>
-<section id="sec-rl1b" class="level3" data-number="4.1.2">
-<h3 data-number="4.1.2" class="anchored" data-anchor-id="sec-rl1b"><span class="header-section-number">4.1.2</span> Where is model dependency hidden in VI·PI?</h3>
-<p><strong>Answer.</strong> There are three places.</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Ctext%7BVI%7D:%5Cquad&amp;%20v_%7Bk+1%7D=Tv_k%20&amp;&amp;%5Cleftarrow%5C%20T%5Ctext%7B%20%EC%95%88%EC%9D%98%20%7D%5Ctextstyle%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)v(s')%5C%5C%0A%5Ctext%7BPI%20%ED%8F%89%EA%B0%80%7D:%5Cquad&amp;%20v%5E%7B%5Cpi%7D=T%5E%7B%5Cpi%7Dv%5E%7B%5Cpi%7D%5C%20%5CLeftrightarrow%5C%20(I-%5Cgamma%20P%5E%5Cpi)v%5E%5Cpi=R%5E%5Cpi%20&amp;&amp;%5Cleftarrow%5C%20P%5E%5Cpi%5C%5C%0A%5Ctext%7BPI%20%ED%96%A5%EC%83%81%7D:%5Cquad&amp;%20%5Cpi'(s)%5Cin%5Carg%5Cmax_a%5CBig%5Br(s,a)+%5Cgamma%5Ctextstyle%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)v%5E%5Cpi(s')%5CBig%5D%20&amp;&amp;%5Cleftarrow%5C%20p%0A%5Cend%7Baligned%7D%0A"></p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-5-contents" aria-controls="callout-5" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-5" class="callout-5-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>The enhancement step of PI becomes <img src="https://latex.codecogs.com/png.latex?%5Cpi'(s)%5Cin%5Carg%5Cmax_aQ%5E%5Cpi(s,a)"> when <img src="https://latex.codecogs.com/png.latex?Q%5E%5Cpi"> is used, and the model disappears. What remains is “how to calculate the expected value <img src="https://latex.codecogs.com/png.latex?%5Csum_%7Bs'%7Dp(%5Ccdot)"> without the model”.</li>
-<li>The answer to this question is the next topic, stochastic approximation. We replace the expectation with the sample and gradually reduce the step size so that the noise in the sample disappears over time.</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;4.1</p>
-</section>
-</section>
-<section id="sec-rl2" class="level2" data-number="4.2">
-<h2 data-number="4.2" class="anchored" data-anchor-id="sec-rl2"><span class="header-section-number">4.2</span> What does trial and error learning mean?</h2>
-<p><strong>Answer.</strong> It has roots in psychology.</p>
-<ul>
-<li><strong>Thorndike (1911), Law of Effect</strong>: Among various responses to the same situation, responses accompanied by satisfaction have a stronger connection to the situation and appear more frequently when the situation arises again, while responses accompanied by discomfort have a weaker connection and appear less frequently.</li>
-<li><strong>Klopf (1972)</strong>: Connected this idea to trial-and-error learning and related it to vast experimental data in animal learning psychology.</li>
-<li><strong>Sutton &amp; Barto (1970–80s)</strong>: Temporal-Difference (TD) learning is the algorithm developed from this.</li>
-</ul>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance: If you interpret the law of effect as a probabilistic policy">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-6-contents" aria-controls="callout-6" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance: If you interpret the law of effect as a probabilistic policy
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-6" class="callout-6-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>The statement “responses accompanied by satisfaction appear more readily” can be interpreted as an update that increases the probability of actions with higher rewards in a stochastic policy <img src="https://latex.codecogs.com/png.latex?%5Cpi(a%5Cmid%20s)">. This aligns with the intuition of policy gradient. On the other hand, if interpreted as storing and updating the “strength of the connection between situation and response” numerically, it aligns with the intuition of the value-based method that updates <img src="https://latex.codecogs.com/png.latex?Q(s,a)"> → Section&nbsp;8.1</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;3.1</p>
-</section>
-<section id="sec-rl3" class="level2" data-number="4.3">
-<h2 data-number="4.3" class="anchored" data-anchor-id="sec-rl3"><span class="header-section-number">4.3</span> What becomes of two roots when combined</h2>
-<p><strong>Answer.</strong> If written in one line</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7BRL%7D=%5Ctext%7B%EC%8B%9C%ED%96%89%EC%B0%A9%EC%98%A4%20%ED%95%99%EC%8A%B5%EC%9C%BC%EB%A1%9C%20%EC%B5%9C%EC%A0%81%20%EC%A0%9C%EC%96%B4(MDP)%20%EB%AC%B8%EC%A0%9C%EB%A5%BC%20%ED%91%B8%EB%8A%94%20%EB%B0%A9%EB%B2%95%7D.%0A"></p>
-<p>The representative algorithm family is as follows.</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Series</th>
-<th>Representative</th>
-<th>Year</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>value-based</td>
-<td>Q-learning (Watkins)</td>
-<td>1989</td>
-</tr>
-<tr class="even">
-<td>policy-based</td>
-<td>policy gradient (Williams; Marbach &amp; Tsitsiklis)</td>
-<td>1987; 1998</td>
-</tr>
-<tr class="odd">
-<td>Combination of the two</td>
-<td>actor-critic (Witten, Barto, Sutton, Degris, White, etc.)</td>
-<td>—</td>
-</tr>
-</tbody>
-</table>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-7-contents" aria-controls="callout-7" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-7" class="callout-7-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>Until around 2010, applications were limited to games like Tetris and chess, and some robotics, mostly remaining at the toy level. The main reason was the limitations of expression.</li>
-<li>Since the 2010s, with the advancement of deep learning and computational resources, deep RL, which expresses values and policies using neural networks, has expanded to practical problems.</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↓ Down</strong>: Section&nbsp;8.1 <strong>↑ Up</strong>: Section&nbsp;3.1</p>
-</section>
-</section>
-<section id="sec-partII" class="level1" data-number="5">
-<h1 data-number="5"><span class="header-section-number">5</span> II. Five Characteristics of RL</h1>
-<section id="sec-rl4" class="level2" data-number="5.1">
-<h2 data-number="5.1" class="anchored" data-anchor-id="sec-rl4"><span class="header-section-number">5.1</span> What is the difference between RL and supervised learning?</h2>
-<p><strong>Answer.</strong></p>
-<ol type="1">
-<li>No supervisor and only <strong>reward signals</strong> → Section&nbsp;5.1.1</li>
-<li>Feedback is not immediate and is <strong>delayed</strong> → Section&nbsp;5.1.2</li>
-<li>Time is important. It is a <strong>sequential</strong> decision and the data is not iid → Section&nbsp;5.1.2</li>
-<li>Agent’s behavior affects <strong>data to be received later</strong> → Section&nbsp;5.1.3</li>
-<li>There is a trade-off between <strong>exploration and exploitation</strong> → Section&nbsp;5.1.4</li>
-</ol>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-8-contents" aria-controls="callout-8" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-8" class="callout-8-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>4 is the most fundamental. In supervised learning, the data distribution is fixed regardless of the learner. In RL, if the learner changes the policy, the data distribution changes. 5 is a direct consequence of 4. Since the learner must decide for themselves which data to look at, they must choose between an action that looks good now and an action that provides more information.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;3.1</p>
-<section id="sec-rl4a" class="level3" data-number="5.1.1">
-<h3 data-number="5.1.1" class="anchored" data-anchor-id="sec-rl4a"><span class="header-section-number">5.1.1</span> ✍ Why Rewards Cannot Serve as Correct Answer Labels</h3>
-<p>Guide Question:</p>
-<ol type="1">
-<li>What do we need to know to provide the “correct action” as the label for supervised learning in the state <img src="https://latex.codecogs.com/png.latex?s">? If we write it as <img src="https://latex.codecogs.com/png.latex?Q%5E*">?</li>
-<li>What is the difference between <img src="https://latex.codecogs.com/png.latex?r(s,a)"> and <img src="https://latex.codecogs.com/png.latex?Q%5E*(s,a)">? Does <img src="https://latex.codecogs.com/png.latex?%5Carg%5Cmax_ar(s,a)=%5Carg%5Cmax_aQ%5E*(s,a)"> always hold?</li>
-<li>If <img src="https://latex.codecogs.com/png.latex?%5Cgamma=0">, then it is <img src="https://latex.codecogs.com/png.latex?Q%5E*=r">. In that case, is RL supervised learning?</li>
-</ol>
-<div class="callout callout-style-default callout-note callout-titled" title="Solution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-9-contents" aria-controls="callout-9" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Solution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-9" class="callout-9-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p><strong>1.</strong> The correct action is <img src="https://latex.codecogs.com/png.latex?%5Cpi%5E*(s)%5Cin%5Carg%5Cmax_aQ%5E*(s,a)">. In other words, to be the label, you must know the <strong>long-term gain</strong> <img src="https://latex.codecogs.com/png.latex?Q%5E*(s,a)">.</p>
-<p><strong>2.</strong> <img src="https://latex.codecogs.com/png.latex?%0AQ%5E*(s,a)-r(s,a)=%5Cgamma%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)%5C,v%5E*(s').%0A"> This difference depends on <img src="https://latex.codecogs.com/png.latex?a"> (since the action changes the distribution of the next state). Therefore, the argmax of immediate reward and the argmax of long-term gain are generally different. A counterexample is found in Section&nbsp;6.1.1’s example. Reward is not the correct label because it measures <strong>only immediate gain</strong>.</p>
-<p><strong>3.</strong> No.&nbsp;If it is <img src="https://latex.codecogs.com/png.latex?%5Cgamma=0">, the lag problem disappears, but only the <strong>reward for a single selected action</strong> is observed. Since the reward for unselected actions is not visible, “which action was the correct answer” is still not given (bandit feedback). In supervised learning, the correct answer is given for every input, but here, only the score for the chosen action is given. Therefore, even if it is <img src="https://latex.codecogs.com/png.latex?%5Cgamma=0">, the search problem (Section&nbsp;5.1.4) remains.</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-10-contents" aria-controls="callout-10" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-10" class="callout-10-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>There are two reasons why rewards cannot serve as supervised learning labels: (i) <strong>temporal</strong>: rewards do not reflect long-term gains (when <img src="https://latex.codecogs.com/png.latex?%5Cgamma%3E0">). (ii) <strong>counterfactual</strong>: the consequences of uneven behavior are not observed (even when <img src="https://latex.codecogs.com/png.latex?%5Cgamma=0">). RL algorithms treat (i) as the Bellman equation and (ii) as search.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;5.1</p>
-</section>
-<section id="sec-rl4b" class="level3" data-number="5.1.2">
-<h3 data-number="5.1.2" class="anchored" data-anchor-id="sec-rl4b"><span class="header-section-number">5.1.2</span> Why is feedback delayed, and why is the data not iid?</h3>
-<p><strong>First question to consider.</strong> When following a stationary policy <img src="https://latex.codecogs.com/png.latex?%5Cpi">, write the state distribution at time <img src="https://latex.codecogs.com/png.latex?t"> in terms of the initial distribution and transition.</p>
-<p><strong>Answer.</strong> <img src="https://latex.codecogs.com/png.latex?P%5E%5Cpi(s,s'):=%5Csum_a%5Cpi(a%5Cmid%20s)%5C,p(s'%5Cmid%20s,a)">, if we let the state distribution be the row vector <img src="https://latex.codecogs.com/png.latex?%5Cmu_t">, <img src="https://latex.codecogs.com/png.latex?%0A%5Cmu_%7Bt+1%7D=%5Cmu_tP%5E%5Cpi%5Cquad%5CLongrightarrow%5Cquad%5Cmu_t=%5Cmu_0(P%5E%5Cpi)%5Et,%5Cqquad%0A(s_t,a_t)%5Csim%5Cmu_t(s)%5C,%5Cpi(a%5Cmid%20s).%0A"></p>
-<ul>
-<li><strong>Not iid</strong>: <img src="https://latex.codecogs.com/png.latex?s_%7Bt+1%7D"> is not independent because it depends on <img src="https://latex.codecogs.com/png.latex?s_t">, and it is not identically distributed because <img src="https://latex.codecogs.com/png.latex?%5Cmu_t"> varies according to <img src="https://latex.codecogs.com/png.latex?t">.</li>
-<li><strong>Feedback is delayed</strong>: Action <img src="https://latex.codecogs.com/png.latex?a_t"> changes the distribution of <img src="https://latex.codecogs.com/png.latex?s_%7Bt+1%7D">, and this propagates to <img src="https://latex.codecogs.com/png.latex?%5Cmu_%7Bt+2%7D,%5Cmu_%7Bt+3%7D,%5Cdots">. The result of <img src="https://latex.codecogs.com/png.latex?a_t"> appears not just in <img src="https://latex.codecogs.com/png.latex?r_t">, but across the entire subsequent reward system. The current choice changes the very paths that can be taken later.</li>
-</ul>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-11-contents" aria-controls="callout-11" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-11" class="callout-11-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>The convergence logic of supervised learning (iid sample mean) cannot be used as is. This is why a “conditional” mean <img src="https://latex.codecogs.com/png.latex?0"> condition (conditional on past history <img src="https://latex.codecogs.com/png.latex?%5Cmathcal%7BF%7D_k">) is applied to the noise in subsequent convergence analysis.</li>
-<li>Reducing inter-sample correlations with experience replay in deep RL also targets the same problem.</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;5.1</p>
-</section>
-<section id="sec-rl4c" class="level3" data-number="5.1.3">
-<h3 data-number="5.1.3" class="anchored" data-anchor-id="sec-rl4c"><span class="header-section-number">5.1.3</span> What exactly does it mean that behavior changes the data distribution?</h3>
-<p><strong>Answer.</strong> In the equation Section&nbsp;5.1.2, the distribution of data <img src="https://latex.codecogs.com/png.latex?(s_t,a_t,r_t,s_%7Bt+1%7D)"> is a function of the <strong>policy <img src="https://latex.codecogs.com/png.latex?%5Cpi"></strong> through <img src="https://latex.codecogs.com/png.latex?%5Cmu_0(P%5E%5Cpi)%5Et">Z and <img src="https://latex.codecogs.com/png.latex?%5Cpi">. If the policy changes to <img src="https://latex.codecogs.com/png.latex?%5Cpi_k%5Cto%5Cpi_%7Bk+1%7D"> during training, the distribution of the next collected data also changes.</p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-12-contents" aria-controls="callout-12" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-12" class="callout-12-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>Supervised learning: Fixed data distribution → Model training. It is one-way.</li>
-<li>RL: Policy → Data Distribution → Policy Update → Data Distribution … There is a feedback loop.</li>
-</ul>
-<p>In an unfamiliar environment, whether to choose the path that seems best based on the information (or belief) currently available, or to choose an action that provides more information because one knows less, depends on the situation. There is generally no known method to <strong>optimally</strong> balance these two → Section&nbsp;5.1.4</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;5.1</p>
-</section>
-<section id="sec-rl4d" class="level3" data-number="5.1.4">
-<h3 data-number="5.1.4" class="anchored" data-anchor-id="sec-rl4d"><span class="header-section-number">5.1.4</span> Why does the search-utilization trade-off occur, and what goes wrong without search</h3>
-<p><strong>First question to consider.</strong> If we always choose the greedy action <img src="https://latex.codecogs.com/png.latex?%5Carg%5Cmax_a%5Chat%20Q(s,a)"> for the current estimate <img src="https://latex.codecogs.com/png.latex?%5Chat%20Q">, what happens to the estimate of the action that was once underestimated?</p>
-<p><strong>Answer.</strong> It is not updated. This is because new data does not arrive due to unevenness. Therefore, if the initial estimate is unfortunately wrong, it can remain in the suboptimal state forever.</p>
-<div class="callout callout-style-default callout-note callout-titled" title="Example: Case where greedy fails with a probability of 0.3 or higher">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-13-contents" aria-controls="callout-13" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Example: Case where greedy fails with a probability of 0.3 or higher
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-13" class="callout-13-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Two actions, one state (bandit that is <img src="https://latex.codecogs.com/png.latex?%5Cgamma=0">).</p>
-<ul>
-<li>Action A: The reward is always <img src="https://latex.codecogs.com/png.latex?0.5">.</li>
-<li>Action B: The rewards are <img src="https://latex.codecogs.com/png.latex?0.7"> with probabilities <img src="https://latex.codecogs.com/png.latex?1"> and <img src="https://latex.codecogs.com/png.latex?0.3"> with probabilities <img src="https://latex.codecogs.com/png.latex?0">. Since the expected value is <img src="https://latex.codecogs.com/png.latex?0.7">, B is optimal.</li>
-</ul>
-<p>Try each action once, use the sample mean as the estimate, and then choose greedy.</p>
-<ul>
-<li>If B’s first reward is <img src="https://latex.codecogs.com/png.latex?0"> (probability <img src="https://latex.codecogs.com/png.latex?0.3">), then <img src="https://latex.codecogs.com/png.latex?%5Chat%20Q(B)=0%3C0.5=%5Chat%20Q(A)">. After that, always choose A, A’s estimate remains <img src="https://latex.codecogs.com/png.latex?0.5">, and B is not tried again. It stays on A forever.</li>
-<li>Even if B’s first reward is <img src="https://latex.codecogs.com/png.latex?1">, the same thing happens if B’s sample mean unfortunately drops below <img src="https://latex.codecogs.com/png.latex?0.5"> afterwards.</li>
-</ul>
-<p>Therefore, the probability of failure is <strong>at least <img src="https://latex.codecogs.com/png.latex?0.3"></strong>. It does not decrease no matter how long data is collected.</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-14-contents" aria-controls="callout-14" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-14" class="callout-14-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>The cause of the trade-off is that the environment model (<img src="https://latex.codecogs.com/png.latex?p">, <img src="https://latex.codecogs.com/png.latex?r">) is unknown. If the model were known, there would be no reason to search. Therefore, this is not a problem unique to RL, but a problem in all sequential decision-making problems where the model is unknown.</li>
-<li>Choosing an action that provides more information, even if it means sacrificing a small immediate gain (greedy), can be advantageous in the long run. The simplest implementation is <img src="https://latex.codecogs.com/png.latex?%5Cvarepsilon">-greedy (<img src="https://latex.codecogs.com/png.latex?1-%5Cvarepsilon"> probability greedy, <img src="https://latex.codecogs.com/png.latex?%5Cvarepsilon"> probability random).</li>
-<li>The Q-learning convergence theorem assumes that “all <img src="https://latex.codecogs.com/png.latex?(s,a)"> are visited infinitely often” to exclude the failure shown in this example.</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;5.1</p>
-</section>
-</section>
-</section>
-<section id="sec-partIII" class="level1" data-number="6">
-<h1 data-number="6"><span class="header-section-number">6</span> III. Formalization</h1>
-<section id="sec-rl5" class="level2" data-number="6.1">
-<h2 data-number="6.1" class="anchored" data-anchor-id="sec-rl5"><span class="header-section-number">6.1</span> What are the components and policies of an RL problem?</h2>
-<p><strong>Answer.</strong></p>
-<ul>
-<li><strong>State</strong> <img src="https://latex.codecogs.com/png.latex?s_t%5Cin%20S">: State of the environment (system).</li>
-<li><strong>Action</strong> <img src="https://latex.codecogs.com/png.latex?a_t%5Cin%20A">: Determined by the agent and affects the state.</li>
-<li><strong>Reward</strong> <img src="https://latex.codecogs.com/png.latex?r(s_t,a_t)">: Evaluates the benefits of the state and action.</li>
-<li><strong>Policy</strong> <img src="https://latex.codecogs.com/png.latex?%5Cpi">: A transition from state to action. It is the subject of optimization. <img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7B%EA%B2%B0%EC%A0%95%EC%A0%81:%20%7D%5C%20%5Cpi(s_t)=a_t,%5Cqquad%0A%5Ctext%7B%ED%99%95%EB%A5%A0%EC%A0%81:%20%7D%5C%20%5Cpi(a%5Cmid%20s)=%5CPr(a_t=a%5Cmid%20s_t=s).%0A"></li>
-</ul>
-<p>The goal of sequential decision-making is to select actions over time to maximize the <strong>expected cumulative reward</strong>.</p>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance: Why use probabilistic policies">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-15-contents" aria-controls="callout-15" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance: Why use probabilistic policies
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-15" class="callout-15-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Since the optimal policy of an MDP exists among deterministic and stationary policies, a stochastic policy is not necessary in terms of optimality alone. However, stochastic policies are useful in RL algorithms.</p>
-<ul>
-<li>Search can be put into the policy itself(<img src="https://latex.codecogs.com/png.latex?%5Cvarepsilon">-greedy, Boltzmann) → Section&nbsp;5.1.4</li>
-<li>Since <img src="https://latex.codecogs.com/png.latex?%5Cpi_%5Ctheta(a%5Cmid%20s)"> is differentiable with respect to <img src="https://latex.codecogs.com/png.latex?%5Ctheta">, we can use the policy gradient. The argmax of the deterministic policy is not differentiable → Section&nbsp;8.1</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↓ Down</strong>: Section&nbsp;6.1.1 · Section&nbsp;6.1.2 <strong>↑ Up</strong>: Section&nbsp;3.1</p>
-<section id="sec-rl5a" class="level3" data-number="6.1.1">
-<h3 data-number="6.1.1" class="anchored" data-anchor-id="sec-rl5a"><span class="header-section-number">6.1.1</span> ✍ Why Behavior Has Long-Term Effects, and How Immediate Rewards Are Sacrificed</h3>
-<p>Guide Question:</p>
-<ol type="1">
-<li>What does <img src="https://latex.codecogs.com/png.latex?a_t"> change other than <img src="https://latex.codecogs.com/png.latex?r_t">? How does that lead to <img src="https://latex.codecogs.com/png.latex?r_%7Bt+1%7D,r_%7Bt+2%7D,%5Cdots">?</li>
-<li>If we write “sacrificing immediate rewards” as an equation, what are the short-sighted choice <img src="https://latex.codecogs.com/png.latex?%5Carg%5Cmax_ar(s,a)"> and the optimal choice, respectively?</li>
-<li>Compare the two choices in the MDP below.</li>
-</ol>
-<p>Settings: <img src="https://latex.codecogs.com/png.latex?S=%5C%7B0,1%5C%7D">, <img src="https://latex.codecogs.com/png.latex?A=%5C%7B%5Ctext%7Bstay%7D,%5Ctext%7Bmove%7D%5C%7D">, <img src="https://latex.codecogs.com/png.latex?%5Cgamma=0.9">, Transition is deterministic.</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th><img src="https://latex.codecogs.com/png.latex?(s,a)"></th>
-<th><img src="https://latex.codecogs.com/png.latex?r"></th>
-<th>Next status</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><img src="https://latex.codecogs.com/png.latex?(0,%5Ctext%7Bstay%7D)"></td>
-<td>1</td>
-<td>0</td>
-</tr>
-<tr class="even">
-<td><img src="https://latex.codecogs.com/png.latex?(0,%5Ctext%7Bmove%7D)"></td>
-<td>0</td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<td><img src="https://latex.codecogs.com/png.latex?(1,%5Ctext%7Bstay%7D)"></td>
-<td>2</td>
-<td>1</td>
-</tr>
-<tr class="even">
-<td><img src="https://latex.codecogs.com/png.latex?(1,%5Ctext%7Bmove%7D)"></td>
-<td>0</td>
-<td>0</td>
-</tr>
-</tbody>
-</table>
-<div class="callout callout-style-default callout-note callout-titled" title="Solution">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-16-contents" aria-controls="callout-16" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Solution
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-16" class="callout-16-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p><strong>1.</strong> <img src="https://latex.codecogs.com/png.latex?a_t"> changes the distribution of <img src="https://latex.codecogs.com/png.latex?s_%7Bt+1%7D"> through <img src="https://latex.codecogs.com/png.latex?p(%5Ccdot%5Cmid%20s_t,a_t)">. Since subsequent rewards depend on subsequent states, the effect of <img src="https://latex.codecogs.com/png.latex?a_t"> propagates to all future rewards via <img src="https://latex.codecogs.com/png.latex?%5Cmu_%7Bt+1%7D,%5Cmu_%7Bt+2%7D,%5Cdots">, as shown in the equation Section&nbsp;5.1.2.</p>
-<p><strong>2.</strong> <img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7B%EA%B7%BC%EC%8B%9C%EC%95%88:%20%7D%5C%20%5Carg%5Cmax_a%5C,r(s,a),%5Cqquad%0A%5Ctext%7B%EC%B5%9C%EC%A0%81:%20%7D%5C%20%5Carg%5Cmax_a%5CBig%5B%5Cunderbrace%7Br(s,a)%7D_%7B%5Ctext%7B%EC%A6%89%EA%B0%81%7D%7D+%5Cunderbrace%7B%5Cgamma%5Ctextstyle%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)%5C,v%5E*(s')%7D_%7B%5Ctext%7B%EC%9E%A5%EA%B8%B0%7D%7D%5CBig%5D=%5Carg%5Cmax_aQ%5E*(s,a).%0A"> Even if the immediate term is small, the action is optimal if the long-term term is sufficiently large. The Bellman equation accurately provides this comparison.</p>
-<p><strong>3.</strong> Repeating stay in state 1 is <img src="https://latex.codecogs.com/png.latex?2/(1-0.9)=20">. Since move is <img src="https://latex.codecogs.com/png.latex?0.9%5C,v(0)%5Cle0.9%5Ctimes20">, stay is better. <img src="https://latex.codecogs.com/png.latex?v%5E*(1)=20">.</p>
-<p>In state 0: <img src="https://latex.codecogs.com/png.latex?%0AQ%5E*(0,%5Ctext%7Bstay%7D)=%5Cfrac%7B1%7D%7B1-0.9%7D=10,%5Cqquad%0AQ%5E*(0,%5Ctext%7Bmove%7D)=0+0.9%5Ctimes20=18.%0A"> The short-sighted choice is stay(<img src="https://latex.codecogs.com/png.latex?r=1%3E0">) and the value is <img src="https://latex.codecogs.com/png.latex?10">. The optimal choice is move. We give up the immediate reward <img src="https://latex.codecogs.com/png.latex?1"> and receive <img src="https://latex.codecogs.com/png.latex?0">, but move to state 1, which has a higher reward, so the value becomes <img src="https://latex.codecogs.com/png.latex?18">. <img src="https://latex.codecogs.com/png.latex?v%5E*=(18,20)">.</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-17-contents" aria-controls="callout-17" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-17" class="callout-17-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>This example is also a counterexample to Section&nbsp;5.1.1. In state 0, it is <img src="https://latex.codecogs.com/png.latex?%5Carg%5Cmax_ar(0,a)=%5Ctext%7Bstay%7D"> and <img src="https://latex.codecogs.com/png.latex?%5Carg%5Cmax_aQ%5E*(0,a)=%5Ctext%7Bmove%7D">. If the reward is used as a label, incorrect behavior is learned.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;6.1</p>
-</section>
-<section id="sec-rl5b" class="level3" data-number="6.1.2">
-<h3 data-number="6.1.2" class="anchored" data-anchor-id="sec-rl5b"><span class="header-section-number">6.1.2</span> Why are MDP problems difficult to solve?</h3>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmax_%7B%5Cpi%5Cin%5CPi%7D%5C%20%5Cmathbb%7BE%7D%5E%5Cpi%5CBig%5B%5Csum_%7Bt=0%7D%5E%5Cinfty%5Cgamma%5Etr(s_t,a_t)%5CBig%5D.%0A"></p>
-<p><strong>First question to consider.</strong> Look at the decision variable, the calculation of the objective function, and the size of the search space, respectively.</p>
-<p><strong>Answer.</strong> It is triple-layered difficult.</p>
-<ol type="1">
-<li><strong>The decision variable is a function.</strong> The optimization target is not a number but a policy, that is, a <img src="https://latex.codecogs.com/png.latex?S%5Cto%20A"> (or <img src="https://latex.codecogs.com/png.latex?S%5Cto%5CDelta(A)">) event. Even when narrowed down to deterministic stationary policies, there are <img src="https://latex.codecogs.com/png.latex?%7CA%7C%5E%7B%7CS%7C%7D"> candidates → Section&nbsp;4.1.1</li>
-<li><strong>A model is required even to calculate a single objective function.</strong> The value of a single policy, <img src="https://latex.codecogs.com/png.latex?%5Cmathbb%7BE%7D%5E%5Cpi%5B%5Ccdot%5D">, is the expected value of the trajectory distribution over an infinite number of time points, and that distribution is defined as <img src="https://latex.codecogs.com/png.latex?p"> and <img src="https://latex.codecogs.com/png.latex?%5Cpi">. To calculate this, <img src="https://latex.codecogs.com/png.latex?(I-%5Cgamma%20P%5E%5Cpi)v%5E%5Cpi=R%5E%5Cpi"> must be solved, and <img src="https://latex.codecogs.com/png.latex?p"> is input into it → Section&nbsp;4.1.2</li>
-<li><strong>Scale.</strong> Even when solved exactly, the cost is a polynomial with respect to <img src="https://latex.codecogs.com/png.latex?%7CS%7C">, and <img src="https://latex.codecogs.com/png.latex?%7CS%7C"> itself is exponential with respect to the state dimension.</li>
-</ol>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-18-contents" aria-controls="callout-18" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-18" class="callout-18-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>MDP theory solved the difficulty of 1 using the Bellman equation and contraction mapping. Instead of directly exploring the policy space, it found fixed points in the value space. What remains are 2 (model) and 3 (scale), which are exactly the two limits of DP. RL treats 2 as samples and 3 as approximations.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;6.1</p>
-</section>
-</section>
-</section>
-<section id="sec-partIV" class="level1" data-number="7">
-<h1 data-number="7"><span class="header-section-number">7</span> IV. RL Problem</h1>
-<section id="sec-rl6" class="level2" data-number="7.1">
-<h2 data-number="7.1" class="anchored" data-anchor-id="sec-rl6"><span class="header-section-number">7.1</span> What is an RL problem, and how is it approached?</h2>
-<p><strong>Answer.</strong></p>
-<ul>
-<li><strong>Objective</strong>: Solve the MDP problem Section&nbsp;6.1.2 when model <img src="https://latex.codecogs.com/png.latex?(p,r)"> is unknown.</li>
-<li><strong>Approach</strong>: Trial and error. The agent accumulates experience (data) through actions and gradually updates values or policies using that data. The basic unit of data is the transition sample <img src="https://latex.codecogs.com/png.latex?(s_t,a_t,r_t,s_%7Bt+1%7D)">.</li>
-</ul>
-<p><strong>↓ Down</strong>: Section&nbsp;7.1.1 · Section&nbsp;7.1.2 <strong>↑ Up</strong>: Section&nbsp;3.1</p>
-<section id="sec-rl6a" class="level3" data-number="7.1.1">
-<h3 data-number="7.1.1" class="anchored" data-anchor-id="sec-rl6a"><span class="header-section-number">7.1.1</span> What is assumed not to be known</h3>
-<p><strong>Answer.</strong> In most cases, it is assumed that <strong>only <img src="https://latex.codecogs.com/png.latex?p"> is unknown</strong>. Since the reward function is designed by the user, it is often known.</p>
-<p>However, mathematically, it is possible to handle cases where even <img src="https://latex.codecogs.com/png.latex?r"> is unknown. It can be viewed as a black box (e.g., expert scoring) where inputting <img src="https://latex.codecogs.com/png.latex?(s_t,a_t)"> yields only the signal <img src="https://latex.codecogs.com/png.latex?r_t">, and it can be assumed that the signal is contaminated with noise. <img src="https://latex.codecogs.com/png.latex?%0Ar_t=r(s_t,a_t)+%5Ceta_t,%5Cqquad%5Cmathbb%7BE%7D%5B%5Ceta_t%5Cmid%20s_t,a_t%5D=0.%0A"></p>
-<div class="callout callout-style-default callout-note callout-titled" title="Reasoning: Why noisy compensation does not change the problem">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-19-contents" aria-controls="callout-19" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Reasoning: Why noisy compensation does not change the problem
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-19" class="callout-19-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>The objective function is the expected value. <img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbb%7BE%7D%5E%5Cpi%5CBig%5B%5Csum_t%5Cgamma%5Et%20r_t%5CBig%5D=%5Csum_t%5Cgamma%5Et%5C,%5Cmathbb%7BE%7D%5E%5Cpi%5Cbig%5B%5Cmathbb%7BE%7D%5Br(s_t,a_t)+%5Ceta_t%5Cmid%20s_t,a_t%5D%5Cbig%5D=%5Cmathbb%7BE%7D%5E%5Cpi%5CBig%5B%5Csum_t%5Cgamma%5Etr(s_t,a_t)%5CBig%5D.%0A"> Noise with a conditional mean of <img src="https://latex.codecogs.com/png.latex?0"> disappears due to the tower property (assuming the reward is bounded and <img src="https://latex.codecogs.com/png.latex?%5Cgamma%3C1"> allows for an exchange between the sum and the expectation). Therefore, the optimal policy is the same. Noise only slows down learning and does not change the goal.</p>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;7.1</p>
-</section>
-<section id="sec-rl6b" class="level3" data-number="7.1.2">
-<h3 data-number="7.1.2" class="anchored" data-anchor-id="sec-rl6b"><span class="header-section-number">7.1.2</span> Why RL is useful and why it is difficult</h3>
-<p><strong>Answer.</strong></p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Useful reason</th>
-<th>Difficult reason</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><strong>Flexibility</strong>: Can be used without model information</td>
-<td><strong>Limited Knowledge</strong>: No model information</td>
-</tr>
-<tr class="even">
-<td><strong>Adaptability</strong>: Since it does not rely on a fixed model, it can continue to update even if the environment changes</td>
-<td><strong>Exploration vs.&nbsp;Exploitation</strong>: It is unclear what to try → Section&nbsp;5.1.4</td>
-</tr>
-<tr class="odd">
-<td><strong>Extensibility</strong>: Can be used for large-scale problems because it abandons exact solutions from the start and obtains tractable approximate solutions</td>
-<td><strong>Bound Representation</strong>: It is unclear in what functional form the values and policies of complex problems should be approximated</td>
-</tr>
-</tbody>
-</table>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance: Each row of the table is a two-sided representation of the same property.">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-20-contents" aria-controls="callout-20" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance: Each row of the table is a two-sided representation of the same property.
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-20" class="callout-20-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>The fact that “there is no model” becomes flexibility on the first line and limited knowledge on the right. It is a double-edged sword.</li>
-<li>Line 2: Since it does not rely on a fixed model, it can adapt, but that is precisely why you have to decide for yourself what to try.</li>
-<li>Line 3: Since we chose an approximation, it can be used for large-scale problems, but if the form of the approximation is chosen incorrectly, it cannot even come close to the optimal.</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;7.1</p>
-</section>
-</section>
-</section>
-<section id="sec-partV" class="level1" data-number="8">
-<h1 data-number="8"><span class="header-section-number">8</span> V. Algorithm Classification</h1>
-<section id="sec-rl7" class="level2" data-number="8.1">
-<h2 data-number="8.1" class="anchored" data-anchor-id="sec-rl7"><span class="header-section-number">8.1</span> What criteria do RL algorithms use for division?</h2>
-<p><strong>First question to consider.</strong> Is the object that the algorithm learns and holds (a) only the value function, (b) only the policy, or (c) both?</p>
-<p><strong>Answer.</strong> Divide into the relationship between two circles: the set using the value function and the set using the policy.</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Classification</th>
-<th>Training Target</th>
-<th>Method of obtaining policy</th>
-<th>Representative</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>value-based</td>
-<td>Value function only (<img src="https://latex.codecogs.com/png.latex?Q">)</td>
-<td><img src="https://latex.codecogs.com/png.latex?%5Cpi(s)%5Cin%5Carg%5Cmax_aQ(s,a)"> (implicit)</td>
-<td>Q-learning</td>
-</tr>
-<tr class="even">
-<td>policy-based</td>
-<td>policy only (<img src="https://latex.codecogs.com/png.latex?%5Cpi_%5Ctheta">)</td>
-<td>directly parameterize policy</td>
-<td>policy gradient</td>
-</tr>
-<tr class="odd">
-<td>actor-critic</td>
-<td>Both</td>
-<td>evaluate actor(<img src="https://latex.codecogs.com/png.latex?%5Cpi_%5Ctheta">) as critic(value) and update</td>
-<td>actor-critic</td>
-</tr>
-</tbody>
-</table>
-<div class="callout callout-style-default callout-note callout-titled" title="The reason why value-based learning ZZZPH0014255ZZZ  learns $Q$ instead of $v$">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-21-contents" aria-controls="callout-21" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>The reason why value-based learning ZZZPH0014255ZZZ learns <img src="https://latex.codecogs.com/png.latex?Q"> instead of <img src="https://latex.codecogs.com/png.latex?v">
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-21" class="callout-21-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<p>Let’s assume that <img src="https://latex.codecogs.com/png.latex?v%5E*"> was trained without a model. To retrieve the policy <img src="https://latex.codecogs.com/png.latex?%0A%5Cpi%5E*(s)%5Cin%5Carg%5Cmax_a%5CBig%5Br(s,a)+%5Cgamma%5Csum_%7Bs'%7Dp(s'%5Cmid%20s,a)%5C,v%5E*(s')%5CBig%5D%0A"> From , <img src="https://latex.codecogs.com/png.latex?p"> is needed again. If you train <img src="https://latex.codecogs.com/png.latex?Q%5E*">, you can retrieve <img src="https://latex.codecogs.com/png.latex?%5Cpi%5E*(s)%5Cin%5Carg%5Cmax_aQ%5E*(s,a)"> without a model. The cost is that the training target grows from <img src="https://latex.codecogs.com/png.latex?%7CS%7C"> to <img src="https://latex.codecogs.com/png.latex?%7CS%7C%7CA%7C">.</p>
-</div>
-</div>
-</div>
-<div class="callout callout-style-default callout-tip callout-titled" title="Significance">
-<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-22-contents" aria-controls="callout-22" aria-expanded="false" aria-label="Toggle callout">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Significance
-</div>
-<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
-</div>
-<div id="callout-22" class="callout-22-contents callout-collapse collapse">
-<div class="callout-body-container callout-body">
-<ul>
-<li>The subsequent order is value-based (stochastic approximation → TD → Q-learning) → policy-based (policy gradient) → actor-critic.</li>
-<li>Apart from this classification, there is a model-based / model-free axis. Most model-free methods do not explicitly estimate <img src="https://latex.codecogs.com/png.latex?p"> but directly update values or policies.</li>
-<li>The reason why probabilistic policies are essential in policy-based systems lies in the significance of Section&nbsp;6.1.</li>
-</ul>
-</div>
-</div>
-</div>
-<p><strong>↑ Go Up</strong>: Section&nbsp;4.3</p>
-</section>
-</section>
-<section id="sec-partVI" class="level1" data-number="9">
-<h1 data-number="9"><span class="header-section-number">9</span> VI. Summary</h1>
-<section id="sec-rl8" class="level2" data-number="9.1">
-<h2 data-number="9.1" class="anchored" data-anchor-id="sec-rl8"><span class="header-section-number">9.1</span> One-page summary</h2>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Question</th>
-<th>Answer</th>
-<th>Node</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>What is the problem of RL?</td>
-<td>The problem of goal-oriented agents interacting with uncertain environments</td>
-<td>Section&nbsp;3.1</td>
-</tr>
-<tr class="even">
-<td>Two Limitations of DP</td>
-<td>Model Knowledge, Curse of Dimensionality</td>
-<td>Section&nbsp;4.1</td>
-</tr>
-<tr class="odd">
-<td>RL One-line Summary</td>
-<td>Solving Optimal Control through Trial and Error</td>
-<td>Section&nbsp;4.3</td>
-</tr>
-<tr class="even">
-<td>Why rewards are not labels</td>
-<td>Does not reflect long-term gains + Consequences of uneven behavior are not visible</td>
-<td>Section&nbsp;5.1.1</td>
-</tr>
-<tr class="odd">
-<td>Why the data is not iid</td>
-<td><img src="https://latex.codecogs.com/png.latex?%5Cmu_t=%5Cmu_0(P%5E%5Cpi)%5Et">: Distributions change and depend on time and policy</td>
-<td>Section&nbsp;5.1.2</td>
-</tr>
-<tr class="even">
-<td>Why Search is Necessary</td>
-<td>Greedy does not retry an action that has been underestimated once</td>
-<td>Section&nbsp;5.1.4</td>
-</tr>
-<tr class="odd">
-<td>The reason for sacrificing immediate rewards</td>
-<td>May be <img src="https://latex.codecogs.com/png.latex?%5Carg%5Cmax_ar%5Cne%5Carg%5Cmax_aQ%5E*"></td>
-<td>Section&nbsp;6.1.1</td>
-</tr>
-<tr class="even">
-<td>Why MDPs are difficult</td>
-<td>Decision variables are functions, models needed to calculate objectives, scale</td>
-<td>Section&nbsp;6.1.2</td>
-</tr>
-<tr class="odd">
-<td>RL Problem</td>
-<td>Solve MDP with data when <img src="https://latex.codecogs.com/png.latex?(p,r)"> is unknown</td>
-<td>Section&nbsp;7.1</td>
-</tr>
-<tr class="even">
-<td>Category</td>
-<td>value-based / policy-based / actor-critic</td>
-<td>Section&nbsp;8.1</td>
-</tr>
-</tbody>
-</table>
-<p><strong>↑ Go Up</strong>: Section&nbsp;2</p>
-
-
-</section>
-</section>
-
- ]]></description>
-  <guid>https://dreamian.github.io/study/machine-learning/reinforcement-learning/rl-introduction.html</guid>
   <pubDate>Thu, 15 Oct 2026 15:00:00 GMT</pubDate>
 </item>
 </channel>
